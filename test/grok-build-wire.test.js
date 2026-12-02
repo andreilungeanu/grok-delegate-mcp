@@ -598,7 +598,7 @@ test("a write the CLI refused is left out of the files reported, and a completed
 });
 
 // A subagent's session reports on the same connection under its own session id (measured).
-test("a subagent's session updates stay out of the turn, except the files it edits", async () => {
+test("a subagent's session updates stay out of the turn, the files it edits too", async () => {
   const SUB = "3648786b-8e64-402d-a760-51cf63ea1e96";
   const progress = [];
   const { out } = await delegate({ onProgress: (m) => progress.push(m), progressThrottleMs: 0 }, (agent, done) => {
@@ -613,7 +613,7 @@ test("a subagent's session updates stay out of the turn, except the files it edi
   });
   assert.equal(out.result, "main answer");
   assert.deepEqual(out.todoProgress, { total: 2, completed: 0, inProgress: 1, pending: 1 });
-  assert.deepEqual(out.filesReportedByEditTools, ["sub.txt"]);
+  assert.equal(out.filesReportedByEditTools, undefined);
   assert.ok(!progress.some((m) => m.includes("SUBAGENT TEXT") || m.includes("sub.txt")), JSON.stringify(progress));
 });
 
