@@ -6,13 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Internal
-
-- The release workflow installs a pinned `mcp-publisher` and checks its SHA-256 before running
-  it, instead of the latest release unverified, in a job that can mint an OIDC token.
-- The release workflow reads the dispatch `tags` input from the environment instead of
-  expanding it into the script.
-
 ## [4.1.0] - 2026-12-02
 
 ### Changed
