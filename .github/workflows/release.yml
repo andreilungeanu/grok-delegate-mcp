@@ -80,7 +80,7 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Trusted publishing needs npm >= 11.5.1
-        run: npm install -g npm@latest
+        run: npm install -g npm@11.21.3
       - name: Tag must match the version being published
         run: |
           version=$(npm pkg get version | tr -d '"')
