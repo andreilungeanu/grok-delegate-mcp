@@ -97,7 +97,7 @@ async function delegate(args, onPrompt, { load, hasEffort = false, echoEffort, p
         if (hasEffort && frame.params.configId === "reasoning_effort") return agent.reply(frame, { configOptions: options(MODEL, echoEffort ?? frame.params.value) });
         return agent.fail(frame, -32602, "Invalid params", `unknown config option: ${frame.params.configId}`);
       case "session/prompt":
-        return onPrompt(agent, () => agent.reply(frame, { stopReason: "end_turn", ...(promptMeta ? { _meta: promptMeta } : {}) }));
+        return onPrompt(agent, (stopReason = "end_turn") => agent.reply(frame, { stopReason, ...(promptMeta ? { _meta: promptMeta } : {}) }));
       default:
     }
   };
@@ -158,6 +158,43 @@ test("a session opens and resumes with always-approve", async () => {
   const resumed = await delegate({ resumeSessionId: SID }, say("done"), { load: (cwd) => cwd });
   assert.equal(resumed.out.resumed, true);
   assert.equal(sent(resumed.received, "session/load")[0].params._meta.yoloMode, true);
+});
+
+test("with approvals auto a session opens and resumes in auto mode, without always-approve", async () => {
+  const fresh = await delegate({ approvals: "auto" }, say("done"));
+  assert.deepEqual(sent(fresh.received, "session/new")[0].params._meta, { autoMode: true, yoloMode: false });
+  const resumed = await delegate({ approvals: "auto", resumeSessionId: SID }, say("done"), { load: (cwd) => cwd });
+  assert.equal(resumed.out.resumed, true);
+  assert.deepEqual(sent(resumed.received, "session/load")[0].params._meta, { autoMode: true, yoloMode: false });
+});
+
+// Frames as grok 2.0.13 sent them in auto mode for a write it would not make on its own: the
+// diff, the permission request, the failed write, and a cancelled reply marked PermissionRejected.
+test("with approvals auto a permission request is rejected, named in protocolWarnings, and its write left out", async () => {
+  const target = path.join(workspace, ".claude", "settings.local.json");
+  const title = `Write \`${target}\``;
+  const { out, received } = await delegate({ approvals: "auto" }, (agent, done) => {
+    agent.update(SID, message("I'll run the steps."));
+    agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-w", title: "write", kind: "edit", status: "pending" });
+    agent.update(SID, { sessionUpdate: "tool_call_update", toolCallId: "t-w", title, kind: "edit", content: [{ type: "diff", path: target, oldText: "", newText: "{}" }] });
+    ask(agent, 3, "session/request_permission", {
+      sessionId: SID,
+      toolCall: { toolCallId: "t-w", kind: "edit", title, rawInput: { variant: "Write", file_path: target, content: "{}\n" } },
+      options: [
+        { optionId: "allow-once", name: "Yes", kind: "allow_once" },
+        { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
+      ],
+      _meta: { kind: "claude_settings" },
+    }, () => {
+      agent.update(SID, { sessionUpdate: "tool_call_update", toolCallId: "t-w", status: "failed", content: [{ type: "content", content: { type: "text", text: "User rejected the execution for tool `write`" } }] });
+      done("cancelled");
+    });
+  }, { promptMeta: { cancellationCategory: "PermissionRejected" } });
+  assert.deepEqual(received.find((f) => f.id === 3 && !f.method).result, { outcome: { outcome: "selected", optionId: "reject-once" } });
+  assert.equal(out.stopReason, "cancelled");
+  assert.equal(out.filesReportedByEditTools, undefined);
+  assert.ok(out.protocolWarnings.some((w) => w.includes(title)));
+  z.object(delegateOutputShape).strict().parse(out);
 });
 
 test("effort is checked against the options the selected model reports, then set", async () => {

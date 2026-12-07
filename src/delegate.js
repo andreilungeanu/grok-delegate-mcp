@@ -345,7 +345,9 @@ async function selectModel(client, sessionId, model, settings, selected) {
 
 /**
  * @param {{
- *   spec?: string, mode?: string, resumeSessionId?: string, workspace?: string,
+ *   spec?: string, mode?: string, approvals?: import("./acp-client.js").Approvals,
+ *   askPermission?: import("./acp-client.js").AskPermission,
+ *   resumeSessionId?: string, workspace?: string,
  *   model?: string, effort?: string, fast?: boolean, context?: string,
  *   contextFiles?: string[], clientFactory?: (opts: any) => any,
  *   handshakeMs?: number, hardCapMs?: number, timeoutMs?: number,
@@ -357,7 +359,7 @@ async function selectModel(client, sessionId, model, settings, selected) {
  * }} [opts]
  */
 export async function runDelegate({
-  spec, mode = "agent", resumeSessionId, workspace,
+  spec, mode = "agent", approvals = "always", askPermission, resumeSessionId, workspace,
   model, effort, fast = false, context, contextFiles, clientFactory,
   handshakeMs, hardCapMs, timeoutMs,
   onSessionReady, onPromptSent, onTurnEnd, onProgress, progressThrottleMs = 2000,
@@ -395,6 +397,8 @@ export async function runDelegate({
 
   const make = clientFactory || ((opts) => new AcpClient(opts));
   const client = make({
+    approvals,
+    askPermission,
     onPlanHandoff: state.recordPlanHandoff,
     onQuestions: state.recordQuestions,
     // A subagent's write tool runs even in plan mode (measured); without subagents there is none.
@@ -626,6 +630,12 @@ export async function runDelegate({
         // end_turn is the normal case; only a refusal, a cancel or an output cap is surfaced.
         stopReason = res.stopReason;
       }
+    }
+    // The turn ended on a refused permission request (measured). In auto mode the bridge refuses,
+    // or the host's user when every request goes to one.
+    if (approvals === "auto" && res?._meta?.cancellationCategory === "PermissionRejected") {
+      const who = askPermission ? "the host's user did not allow it" : "the bridge refused it";
+      protocolWarnings.push(`Grok Build's auto mode asked to approve ${state.lastToolLabel || "a tool call"}; ${who}.`);
     }
     out = {
       result,

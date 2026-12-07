@@ -2,16 +2,38 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequestRouter } from "../src/request-router.js";
 
-function harness({ onPlanHandoff, onQuestions } = {}) {
+function harness({ onPlanHandoff, onQuestions, approvals, askPermission } = {}) {
   const responses = [];
   const router = createRequestRouter({
     respond: (id, result) => responses.push({ id, result }),
     respondError: (id, code, message) => responses.push({ id, error: { code, message } }),
     onPlanHandoff,
     onQuestions,
+    approvals,
+    askPermission,
   });
   return { router, responses };
 }
+
+test("in auto mode a person's answer picks the one-time allow or reject, and is asked with the action", async () => {
+  const OPTIONS = [{ optionId: "allow-once", kind: "allow_once" }, { optionId: "allow-always", kind: "allow_always" }, { optionId: "reject-once", kind: "reject_once" }];
+  for (const [answer, optionId] of [["allow", "allow-once"], ["reject", "reject-once"]]) {
+    const asked = [];
+    const { router, responses } = harness({ approvals: "auto", askPermission: async (action) => { asked.push(action); return answer; } });
+    await router(21, "session/request_permission", {
+      toolCall: { kind: "execute", title: "rm -rf build", rawInput: { command: "rm -rf build" } },
+      options: OPTIONS,
+    });
+    assert.deepEqual(asked, ["rm -rf build"]);
+    assert.deepEqual(responses, [{ id: 21, result: { outcome: { outcome: "selected", optionId } } }]);
+  }
+});
+
+test("in auto mode request_permission without a one-time reject is cancelled, never an allow", async () => {
+  const { router, responses } = harness({ approvals: "auto" });
+  await router(22, "session/request_permission", { options: [{ optionId: "allow-always", kind: "allow_always" }] });
+  assert.deepEqual(responses, [{ id: 22, result: { outcome: { outcome: "cancelled" } } }]);
+});
 
 test("request_permission auto-selects allow_always", async () => {
   const { router, responses } = harness();

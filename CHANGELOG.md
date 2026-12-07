@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `delegate` takes `approvals`: `always`, the default, keeps Grok Build's always-approve;
+  `auto` opens the session in Grok Build's auto mode. What auto mode asks to approve goes to the
+  host's user as a form when `delegate` runs as an MCP task on a host with form elicitation, and
+  is otherwise refused, which ends the turn with `stopReason: "cancelled"`.
+
 ## [4.1.0] - 2026-12-02
 
 ### Changed

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { CLIENT_CAPABILITIES_META_KEY, MissingRequiredClientCapabilityError, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
+import {
+  CLIENT_CAPABILITIES_META_KEY, MissingRequiredClientCapabilityError, ProtocolError, ProtocolErrorCode,
+  inputRequired, inputResponse,
+} from "@modelcontextprotocol/server";
 
 // The MCP Tasks extension, 2026-07-28: https://modelcontextprotocol.io/extensions/tasks/overview
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
@@ -9,25 +12,57 @@ const RETAIN_MS = 60 * 60 * 1000;
 const FAST_POLL_MS = 3000;
 const SLOW_POLL_MS = 10000;
 const FAST_POLL_FOR_MS = 60 * 1000;
+// A person at the host answers within minutes. Past that nobody is watching, and the agent would
+// hold its turn open until the hard cap; refused, the turn ends and the session can be resumed.
+const ASK_TIMEOUT_MS = 10 * 60 * 1000;
+
+const capabilities = (ctx) => ctx?.mcpReq?.envelope?.[CLIENT_CAPABILITIES_META_KEY];
 
 // Claude Code lists the extension only on a call that can become a task: not from a subagent.
 export function listsTasks(ctx) {
-  return ctx?.mcpReq?.envelope?.[CLIENT_CAPABILITIES_META_KEY]?.extensions?.[TASKS_EXTENSION] != null;
+  return capabilities(ctx)?.extensions?.[TASKS_EXTENSION] != null;
 }
+
+// Form elicitation, or elicitation naming no mode, which the spec reads as form.
+export function elicitsForms(ctx) {
+  const elicitation = capabilities(ctx)?.elicitation;
+  return elicitation != null && (elicitation.form != null || elicitation.url == null);
+}
+
+// No fields: the form's own accept allows the action once, and decline or cancel refuses it.
+const APPROVAL_SCHEMA = { type: "object", properties: {} };
 
 /**
  * @typedef {{
- *   taskId: string, status: "working" | "completed" | "failed" | "cancelled",
+ *   taskId: string, status: "working" | "input_required" | "completed" | "failed" | "cancelled",
  *   createdAt: number, lastUpdatedAt: number, endedAt?: number, statusMessage?: string,
  *   sessionId?: string, handle?: any, resumeNote?: string, turnEnded: boolean, ac: AbortController,
  *   result?: any, error?: { code: number, message: string },
+ *   asks: Map<string, { request: any, answer: (answer: "allow" | "reject") => void }>,
  * }} Task
  */
 
-/** @param {{ now?: () => number, retainMs?: number }} [opts] */
-export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS } = {}) {
+const running = (task) => task.status === "working" || task.status === "input_required";
+
+/** @param {{ now?: () => number, retainMs?: number, askTimeoutMs?: number }} [opts] */
+export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeoutMs = ASK_TIMEOUT_MS } = {}) {
   /** @type {Map<string, Task>} */
   const tasks = new Map();
+  let askCount = 0;
+  /** @param {Task} task @param {string} key @param {"allow" | "reject"} answer */
+  const settle = (task, key, answer) => {
+    const ask = task.asks.get(key);
+    if (!ask) return;
+    task.asks.delete(key);
+    ask.answer(answer);
+    if (task.status === "input_required" && task.asks.size === 0) {
+      task.status = "working";
+      task.statusMessage = undefined;
+      task.lastUpdatedAt = now();
+    }
+  };
+  /** @param {Task} task */
+  const refuseAll = (task) => { for (const key of [...task.asks.keys()]) settle(task, key, "reject"); };
   // A dropped task's session, so its id still resumes it: the host shows the model only the task id.
   /** @type {Map<string, string>} */
   const sessions = new Map();
@@ -45,7 +80,7 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS } = {}) {
     /** @returns {Task} */
     create() {
       const t = now();
-      return { taskId: randomUUID(), status: "working", createdAt: t, lastUpdatedAt: t, turnEnded: false, ac: new AbortController() };
+      return { taskId: randomUUID(), status: "working", createdAt: t, lastUpdatedAt: t, turnEnded: false, ac: new AbortController(), asks: new Map() };
     },
     /** @param {Task} task */
     add(task) { prune(); tasks.set(task.taskId, task); },
@@ -61,7 +96,9 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS } = {}) {
     // blocking call returns.
     /** @param {Task} task @param {{ result?: any, error?: any }} outcome */
     finish(task, outcome) {
-      if (task.status === "working") {
+      if (running(task)) {
+        // A run that ends while it waits, at the hard cap, takes no answer after.
+        refuseAll(task);
         task.endedAt = task.lastUpdatedAt = now();
         // The last progress line is stale once the run is over; a failure says why instead.
         if ("error" in outcome) {
@@ -80,13 +117,39 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS } = {}) {
     // A turn that has ended has its result decided, so a cancel leaves it, as the cancel tool does.
     /** @param {Task} task */
     cancel(task) {
-      if (task.status !== "working" || task.turnEnded) return;
+      if (!running(task) || task.turnEnded) return;
       task.status = "cancelled";
+      refuseAll(task);
       const resume = task.sessionId ? `cancelled; resume with resumeSessionId ${task.sessionId}` : "cancelled";
       // A resume that fell back changes what to do next, so it stays on the cancelled task.
       task.statusMessage = task.resumeNote ? `${resume}. Note: ${task.resumeNote}` : resume;
       task.endedAt = task.lastUpdatedAt = now();
       task.ac.abort();
+    },
+    // Parks a permission request the agent sent until the host's user answers it in tasks/update,
+    // the wait times out, or the run ends. Each request is its own form; parallel ones show together.
+    /** @param {Task} task @param {string} action @returns {Promise<"allow" | "reject">} */
+    ask(task, action) {
+      if (!running(task)) return Promise.resolve("reject");
+      const key = `approval-${++askCount}`;
+      const message = `Grok Build's auto mode asks to approve: ${action}`;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => settle(task, key, "reject"), askTimeoutMs);
+        timer.unref?.();
+        const request = inputRequired.elicit({ message, requestedSchema: /** @type {any} */ (APPROVAL_SCHEMA) });
+        task.asks.set(key, { request, answer: (answer) => { clearTimeout(timer); resolve(answer); } });
+        task.status = "input_required";
+        task.statusMessage = message;
+        task.lastUpdatedAt = now();
+      });
+    },
+    /** @param {Task} task @param {Record<string, unknown>} responses */
+    answer(task, responses) {
+      for (const key of Object.keys(responses)) {
+        const view = inputResponse(responses, key);
+        const allowed = view.kind === "elicit" && view.action === "accept";
+        settle(task, key, allowed ? "allow" : "reject");
+      }
     },
     /** @param {Task} task */
     view(task) {
@@ -101,6 +164,9 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS } = {}) {
         pollIntervalMs: t - task.createdAt < FAST_POLL_FOR_MS ? FAST_POLL_MS : SLOW_POLL_MS,
       };
       if (task.statusMessage) view.statusMessage = task.statusMessage;
+      if (task.status === "input_required") {
+        view.inputRequests = Object.fromEntries([...task.asks].map(([key, ask]) => [key, ask.request]));
+      }
       if (task.status === "completed") view.result = task.result;
       if (task.status === "failed") view.error = task.error;
       return view;
@@ -112,11 +178,15 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS } = {}) {
  * Runs a delegation that answers its request with a task once the prompt is sent. A run that
  * settles before then, setup failures included, answers with its result as a blocking call does.
  * @param {{
- *   run: (over: { signal: AbortSignal, onProgress: (m: string) => void, onPromptSent: (id: string, handle?: any, resumeNote?: string) => void, onTurnEnd: () => void }) => Promise<any>,
+ *   run: (over: {
+ *     signal: AbortSignal, onProgress: (m: string) => void, onPromptSent: (id: string, handle?: any, resumeNote?: string) => void,
+ *     onTurnEnd: () => void, askPermission?: import("./acp-client.js").AskPermission,
+ *   }) => Promise<any>,
  *   signal?: AbortSignal, notify?: (message: string) => void, store: ReturnType<typeof createTaskStore>,
+ *   canAsk?: boolean,
  * }} opts
  */
-export async function runAsTask({ run, signal, notify = () => {}, store }) {
+export async function runAsTask({ run, signal, notify = () => {}, store, canAsk = false }) {
   const task = store.create();
   let answered = false;
   /** @type {() => void} */
@@ -138,6 +208,8 @@ export async function runAsTask({ run, signal, notify = () => {}, store }) {
     },
     onPromptSent: (sessionId, handle, resumeNote) => { task.sessionId = sessionId; task.handle = handle; task.resumeNote = resumeNote; markSent(); },
     onTurnEnd: () => { task.turnEnded = true; },
+    // The agent asks only once the prompt is out, so the task is already the answer.
+    ...(canAsk ? { askPermission: (action) => store.ask(task, action) } : {}),
   }).then((result) => ({ result }), (error) => ({ error }));
   const first = await Promise.race([sent, outcome]);
   signal?.removeEventListener("abort", forward);
@@ -170,14 +242,17 @@ export function registerTaskHandlers(server, store) {
   };
   server.server.setRequestHandler("tasks/get", { params: TaskParams, result: AnyResult },
     async (/** @type {any} */ { taskId }, /** @type {any} */ ctx) => store.view(find(taskId, ctx)));
-  // A delegation never enters input_required: its questions come back in the result.
+  // A delegation enters input_required only for an approval auto mode asks for; its questions come
+  // back in the result. Responses to keys not pending are ignored, as the extension says.
   // The SDK lifts inputResponses into ctx before validation, and reads a non-object as an empty map.
   server.server.setRequestHandler("tasks/update", { params: TaskParams, result: AnyResult },
     async (/** @type {any} */ { taskId }, /** @type {any} */ ctx) => {
-      find(taskId, ctx);
-      if (ctx?.mcpReq?.inputResponses === undefined) {
+      const task = find(taskId, ctx);
+      const responses = ctx?.mcpReq?.inputResponses;
+      if (responses === undefined) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, "tasks/update needs inputResponses");
       }
+      store.answer(task, responses);
       return {};
     });
   server.server.setRequestHandler("tasks/cancel", { params: TaskParams, result: AnyResult },

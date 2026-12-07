@@ -120,6 +120,56 @@ test("a cancelled task names a resume that fell back, not the run's error", asyn
   assert.equal(store.view(task).statusMessage, `cancelled; resume with resumeSessionId sess-new. Note: ${fellBack}`);
 });
 
+test("an approval parks the task in input_required with one form per request, answered by key", async () => {
+  const { store } = clockedStore();
+  const task = store.create();
+  store.add(task);
+  const first = store.ask(task, "rm -rf build");
+  const second = store.ask(task, "Write `.claude/settings.local.json`");
+  const view = store.view(task);
+  assert.equal(view.status, "input_required");
+  const [k1, k2] = Object.keys(view.inputRequests);
+  assert.match(view.inputRequests[k1].params.message, /rm -rf build/);
+  // Accepting the form is the approval.
+  store.answer(task, { [k2]: { action: "accept" }, unknown: { action: "accept" } });
+  assert.equal(await second, "allow");
+  assert.equal(store.view(task).status, "input_required");
+  assert.deepEqual(Object.keys(store.view(task).inputRequests), [k1]);
+  // Anything but accept refuses.
+  store.answer(task, { [k1]: { action: "cancel" } });
+  assert.equal(await first, "reject");
+  assert.equal(store.view(task).status, "working");
+  assert.equal(store.view(task).inputRequests, undefined);
+  assert.equal(store.view(task).statusMessage, undefined);
+});
+
+test("an approval nobody answers is refused after its wait, and a cancel or the run's end refuses it at once", async () => {
+  const { store } = clockedStore({ askTimeoutMs: 20 });
+  const timedOut = store.create();
+  store.add(timedOut);
+  // The wait's timer is unref'd, so something else has to keep the event loop alive.
+  const hold = setInterval(() => {}, 1000);
+  try {
+    assert.equal(await store.ask(timedOut, "a"), "reject");
+  } finally {
+    clearInterval(hold);
+  }
+  assert.equal(timedOut.status, "working");
+  const cancelled = store.create();
+  store.add(cancelled);
+  const pending = store.ask(cancelled, "b");
+  store.cancel(cancelled);
+  assert.equal(await pending, "reject");
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(await store.ask(cancelled, "c"), "reject");
+  const ended = store.create();
+  store.add(ended);
+  const waiting = store.ask(ended, "d");
+  store.finish(ended, { error: new Error("hard cap") });
+  assert.equal(await waiting, "reject");
+  assert.equal(ended.status, "failed");
+});
+
 test("a run that fails before its prompt is sent rejects runAsTask instead of creating a task", async () => {
   const store = createTaskStore();
   await assert.rejects(runAsTask({ run: async () => { throw new Error("setup failed"); }, store }), /setup failed/);
