@@ -9,6 +9,16 @@ import { makeError } from "./errors.js";
 
 const STDERR_CAP = 64 * 1024;
 
+/** @typedef {"always" | "auto"} Approvals */
+// Asks a person to approve the action auto mode names.
+/** @typedef {(action: string) => Promise<"allow" | "reject">} AskPermission */
+
+// Grok Build's permission switches, sent on new and load alike: a load without them takes the
+// launch's permission mode (measured). yoloMode: false keeps an always-approve in the user's config
+// from winning over autoMode on session/new (measured).
+/** @type {Record<Approvals, Record<string, boolean>>} */
+const SESSION_META = { always: { yoloMode: true }, auto: { autoMode: true, yoloMode: false } };
+
 // Each phase lists the transitions it allows; any other is refused.
 /** @typedef {"setup" | "running" | "cancelled-in-setup" | "cancelled" | "ended" | "exited"} WirePhase */
 /** @typedef {"prompt" | "cancel" | "end" | "exit"} WireTransition */
@@ -37,10 +47,12 @@ export class AcpClient extends EventEmitter {
    *   agentEnv?: Record<string, string>,
    *   onPlanHandoff?: (planContent: any) => void,
    *   onQuestions?: (questions: any, toolCallId?: any) => void,
+   *   approvals?: Approvals,
+   *   askPermission?: AskPermission,
    *   registry?: import("./proc.js").ChildRegistry,
    * }} [opts]
    */
-  constructor({ spawnSpec, agentEnv, onPlanHandoff, onQuestions, registry = children } = {}) {
+  constructor({ spawnSpec, agentEnv, onPlanHandoff, onQuestions, approvals = "always", askPermission, registry = children } = {}) {
     super();
     const spec = spawnSpec || resolveAcpSpawn();
     // agentEnv: variables for this agent process alone, over the spec's environment.
@@ -52,6 +64,8 @@ export class AcpClient extends EventEmitter {
     this._child = null;
     this.onPlanHandoff = onPlanHandoff;
     this.onQuestions = onQuestions;
+    this.approvals = approvals;
+    this.askPermission = askPermission;
     // The stderr tail an exit error quotes; not counted as activity.
     this.stderrBuffer = "";
     /** @type {Promise<boolean> | null} */
@@ -114,6 +128,8 @@ export class AcpClient extends EventEmitter {
       respondError: (id, c, m) => this.peer.respondError(id, c, m),
       onPlanHandoff: this.onPlanHandoff,
       onQuestions: this.onQuestions,
+      approvals: this.approvals,
+      askPermission: this.askPermission,
     });
     return /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
       this.child.once("error", (e) => {
@@ -139,9 +155,8 @@ export class AcpClient extends EventEmitter {
     this.sessionCwd = res?._meta?.["x.ai/sessionDetail"]?.cwd;
     return res;
   }
-  // yoloMode turns on Grok Build's always-approve; the session then reports yolo: true (measured).
-  async newSession(cwd) { return this._captureSession(await this._setup("session/new", { cwd, mcpServers: [], _meta: { yoloMode: true } })); }
-  async loadSession(sessionId, cwd) { return this._captureSession(await this._setup("session/load", { sessionId, cwd, mcpServers: [], _meta: { yoloMode: true } })); }
+  async newSession(cwd) { return this._captureSession(await this._setup("session/new", { cwd, mcpServers: [], _meta: SESSION_META[this.approvals] })); }
+  async loadSession(sessionId, cwd) { return this._captureSession(await this._setup("session/load", { sessionId, cwd, mcpServers: [], _meta: SESSION_META[this.approvals] })); }
   setModel(sessionId, modelId) { return this._setup("session/set_model", { sessionId, modelId }); }
   setConfigOption(sessionId, configId, value) { return this._setup("session/set_config_option", { sessionId, configId, value: String(value) }); } // configId, not optionId; ACP wants a string value
   setMode(sessionId, modeId) { return this._setup("session/set_mode", { sessionId, modeId }); }

@@ -10,7 +10,7 @@ import { runDoctor as runDoctorDefault } from "./doctor.js";
 import { VERSION, readPackageVersion } from "./version.js";
 import { children } from "./proc.js";
 import { installSignalCleanup } from "./shutdown.js";
-import { TASKS_EXTENSION, createTaskStore, listsTasks, registerTaskHandlers, runAsTask } from "./tasks.js";
+import { TASKS_EXTENSION, createTaskStore, elicitsForms, listsTasks, registerTaskHandlers, runAsTask } from "./tasks.js";
 
 const ICON_BASE = `https://raw.githubusercontent.com/andreilungeanu/grok-delegate-mcp/v${VERSION}/assets`;
 /** @type {Array<{ src: string, mimeType: string, sizes: string[], theme: "light" | "dark" }>} */
@@ -61,12 +61,13 @@ const taskStore = createTaskStore();
 
 // Read at connect, so only what decides whether to delegate at all. Call-time facts belong on
 // the parameter descriptions.
-export const SERVER_INSTRUCTIONS = `Ask Grok or hand it coding work through the delegate tool. Every permission the agent requests is auto-approved, in every mode. agent reaches any file the user account can; the CLI narrows ask and plan as the mode argument describes. Scope workspace tightly and review git status and the diff after every run — filesReportedByEditTools carries only what the agent's edit tools reported; git is authoritative.`;
+export const SERVER_INSTRUCTIONS = `Ask Grok or hand it coding work through the delegate tool. Every permission the agent requests is auto-approved, in every mode, unless approvals is auto. agent reaches any file the user account can; the CLI narrows ask and plan as the mode argument describes. Scope workspace tightly and review git status and the diff after every run — filesReportedByEditTools carries only what the agent's edit tools reported; git is authoritative.`;
 
 // Strict: an unknown key is almost always a typo, and a dropped resumeSessionId starts a new session.
 export const delegateInputSchema = z.object({
   spec: z.string().trim().min(1, "spec must not be blank").describe("Task brief: goal, scope, fixed decisions quoted exactly, acceptance criteria. Sent as written. Point at files to read rather than pasting code, or attach them with contextFiles."),
   mode: z.enum(["agent", "plan", "ask"]).default("agent").describe("agent implements. ask answers: the CLI refuses its shell commands and file writes. plan returns a plan: the CLI refuses its write tool outside plan files, while shell commands still run and can change files."),
+  approvals: z.enum(["always", "auto"]).default("always").describe("always: Grok Build's always-approve. auto: Grok Build's auto mode, whose classifier decides what runs; what it asks a person to approve goes to the user as a form when the call runs as an MCP task and the host offers form elicitation, and is otherwise refused. A refusal ends the turn with stopReason cancelled and a protocolWarnings entry."),
   resumeSessionId: z.string().trim().optional().describe("Continue an existing ACP session. When delegate ran as an MCP task, its server-side task id works too."),
   workspace: z.string().trim().min(1, "workspace must not be blank").describe("The agent's working directory, not a limit. Smallest directory holding the task's files; with no such directory the project root is the floor. Must already exist; never create one for the call."),
   model: z.string().trim().min(1, "model must be a non-empty string").optional().describe(`Bare ACP family id, version included, such as ${DEFAULT_MODEL}. Omitted, a new session runs ${DEFAULT_MODEL} where the account has it and a resume keeps the session's model. The ids on offer depend on the account; doctor deep:true lists them.`),
@@ -103,14 +104,15 @@ export function progressNotifier(ctx) {
  *   onProgress?: (message: string) => void,
  *   onPromptSent?: (sessionId: string, handle: any, resumeNote?: string) => void,
  *   onTurnEnd?: () => void,
+ *   askPermission?: import("./acp-client.js").AskPermission,
  * }} deps
  * @returns {Promise<import("@modelcontextprotocol/server").CallToolResult>}
  */
 export async function runDelegateTool({
   args, ctx, runDelegate, inFlight, seenSessions = new Set(),
-  signal = ctx?.mcpReq?.signal, onProgress = progressNotifier(ctx), onPromptSent, onTurnEnd,
+  signal = ctx?.mcpReq?.signal, onProgress = progressNotifier(ctx), onPromptSent, onTurnEnd, askPermission,
 }) {
-  const { spec, mode, resumeSessionId, workspace, model, fast, effort, context, contextFiles } = args;
+  const { spec, mode, approvals, resumeSessionId, workspace, model, fast, effort, context, contextFiles } = args;
 
   let capturedSessionId;
   let handle;
@@ -118,6 +120,8 @@ export async function runDelegateTool({
     const out = await runDelegate({
       spec,
       mode,
+      approvals,
+      askPermission,
       // Blank is no resume: hosts fill optional fields with "".
       resumeSessionId: resumeSessionId || undefined,
       workspace,
@@ -197,7 +201,7 @@ export function buildServer({
     "delegate",
     {
       description:
-        `Ask Grok Build a question or delegate coding work to it over ACP. Never shell out to grok — use this tool only. mode ask gives a second opinion; parallel calls with the same brief compare views. Auto-approves every permission the agent requests, in any mode and anywhere on disk. The agent's clarifying questions arrive in questions, or as prose in result — resume with resumeSessionId, the same mode and the answers in spec. Leave model, fast, effort and context unset unless the user explicitly asks. If the delegate skill is installed, load it before handing off implementation.`,
+        `Ask Grok Build a question or delegate coding work to it over ACP. Never shell out to grok — use this tool only. mode ask gives a second opinion; parallel calls with the same brief compare views. Auto-approves every permission the agent requests, in any mode and anywhere on disk, unless approvals is auto. The agent's clarifying questions arrive in questions, or as prose in result — resume with resumeSessionId, the same mode and the answers in spec. Leave model, fast, effort and context unset unless the user explicitly asks. If the delegate skill is installed, load it before handing off implementation.`,
       inputSchema: delegateInputSchema,
       title: "Delegate coding task to Grok",
       annotations: {
@@ -214,7 +218,9 @@ export function buildServer({
       /** @param {Record<string, any>} [over] */
       const run = (over) => runDelegateTool({ args: { ...args, resumeSessionId }, ctx, runDelegate, inFlight: flights, seenSessions, ...over });
       if (!servesTasks || !listsTasks(ctx)) return run();
-      return /** @type {any} */ (runAsTask({ run, signal: ctx?.mcpReq?.signal, notify: progressNotifier(ctx), store: tasks }));
+      // Only a task can wait on a person: its approvals come back through tasks/update.
+      const canAsk = args.approvals === "auto" && elicitsForms(ctx);
+      return /** @type {any} */ (runAsTask({ run, signal: ctx?.mcpReq?.signal, notify: progressNotifier(ctx), store: tasks, canAsk }));
     }
   );
 
