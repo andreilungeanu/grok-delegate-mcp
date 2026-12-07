@@ -114,7 +114,7 @@ for (const [era, versionNegotiation] of ERAS) {
 const agentPids = [];
 
 // A 2026-07-28 host in raw JSON-RPC: the SDK client fails a call answered with a task.
-async function connectRaw(serverOpts) {
+async function connectRaw(serverOpts, { elicitation } = {}) {
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   const served = serveStdio(({ era }) => buildServer({ ...serverOpts, era }), { transport: serverTransport });
   const replies = new Map();
@@ -131,7 +131,7 @@ async function connectRaw(serverOpts) {
     clientTransport.send({ jsonrpc: "2.0", id, method, params: { ...params, _meta: {
       ...params._meta,
       [PROTOCOL_VERSION_META_KEY]: "2026-07-28",
-      [CLIENT_CAPABILITIES_META_KEY]: { extensions: tasks ? { [TASKS_EXTENSION]: {} } : {} },
+      [CLIENT_CAPABILITIES_META_KEY]: { extensions: tasks ? { [TASKS_EXTENSION]: {} } : {}, ...(elicitation ? { elicitation } : {}) },
       [CLIENT_INFO_META_KEY]: { name: "raw-host", version: "1" },
     } } });
     return { id, reply };
@@ -224,6 +224,45 @@ test("delegate answers a request listing the tasks extension with a task whose r
       assert.deepEqual(done.result.content, blocking.result.content);
       assert.equal(typeof done.ttlMs, "number");
     }
+  } finally {
+    await raw.close();
+  }
+});
+
+test("with approvals auto a task asks its host's user, whose answer allows the write or ends the turn", async () => {
+  for (const [response, allowed] of [[{ action: "accept", content: {} }, true], [{ action: "decline" }, false]]) {
+    const raw = await connectRaw({ runDelegate: realOver("fake-acp.js"), tasks: createTaskStore() }, { elicitation: { form: {}, url: {} } });
+    try {
+      const { result } = await raw.call({ approvals: "auto" }).reply;
+      const waiting = await waitForTask(raw, result.taskId);
+      assert.equal(waiting.status, "input_required");
+      const [[key, request]] = Object.entries(waiting.inputRequests);
+      assert.match(request.params.message, /Write `\.claude\/settings\.local\.json`/);
+      assert.equal((await raw.send("tasks/update", { taskId: result.taskId, inputResponses: { [key]: response } }).reply).error, undefined);
+      const done = await waitForTask(raw, result.taskId, (t) => t.status !== "working" && t.status !== "input_required");
+      const out = payload(done.result);
+      if (allowed) {
+        assert.equal(out.stopReason, undefined);
+        assert.deepEqual(out.filesReportedByEditTools, ["hello.txt"]);
+      } else {
+        assert.equal(out.stopReason, "cancelled");
+        assert.ok(out.protocolWarnings.some((w) => w.endsWith("the host's user did not allow it.")));
+      }
+    } finally {
+      await raw.close();
+    }
+  }
+});
+
+test("with approvals auto a task whose host offers no form elicitation is refused without waiting", async () => {
+  const raw = await connectRaw({ runDelegate: realOver("fake-acp.js"), tasks: createTaskStore() }, { elicitation: { url: {} } });
+  try {
+    const { result } = await raw.call({ approvals: "auto" }).reply;
+    const done = await waitForTask(raw, result.taskId);
+    assert.equal(done.status, "completed");
+    const out = payload(done.result);
+    assert.equal(out.stopReason, "cancelled");
+    assert.ok(out.protocolWarnings.some((w) => w.endsWith("the bridge refused it.")));
   } finally {
     await raw.close();
   }
