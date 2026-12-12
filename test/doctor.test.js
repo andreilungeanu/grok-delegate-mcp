@@ -370,7 +370,7 @@ test("runDoctor reads login and plan from the CLI, and no email", async () => {
   assert.deepEqual(out.auth, { status: "ok", plan: "Plus" });
   assert.deepEqual(out.usage, { period: "weekly", usedPercent: 11.7, resetsAt: "2026-12-03T17:58:22Z" });
   assert.deepEqual(out.warnings, []);
-  assert.equal("latestVersion" in out.agent, false);
+  assert.equal(out.agent.latestVersion, "2.0.6");
   assert.doesNotMatch(JSON.stringify(out), /someone@example\.com/);
 });
 

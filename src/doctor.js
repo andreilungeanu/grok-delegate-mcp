@@ -111,7 +111,7 @@ function isGrokBuild(version) {
   return Number(/^grok (\d+)\./.exec(version)?.[1]) >= 2;
 }
 
-/** `grok whoami` for the login, `usage` for the plan and how much of it is used, `update --check` for a newer release. */
+/** `grok whoami` for the login, `usage` for the plan and how much of it is used, `update --check` for the latest release. */
 async function probeAccount(spawnSpec, timeoutMs, opts) {
   const ask = (...cliArgs) => runAgentCli(spawnSpec, cliArgs, timeoutMs, opts).then(parseJson);
   const [whoami, usage, update] = await Promise.all([
@@ -133,7 +133,8 @@ async function probeAccount(spawnSpec, timeoutMs, opts) {
       status: signedIn === true ? "ok" : signedIn === false ? "logged-out" : "unknown",
       ...(typeof report?.plan === "string" && report.plan ? { plan: report.plan } : {}),
     },
-    latestVersion: update?.updateAvailable === true && typeof update.latestVersion === "string" ? update.latestVersion : null,
+    latestVersion: typeof update?.latestVersion === "string" && update.latestVersion ? update.latestVersion : null,
+    updateAvailable: update?.updateAvailable === true,
   };
 }
 
@@ -233,6 +234,7 @@ export async function runDoctor({
   let auth = { status: "unknown" };
   /** @type {string | null} */
   let latestVersion = null;
+  let updateAvailable = false;
   let usage;
   if (!probe.found) {
     warnings.push("grok not found. Install Grok Build and run `grok login`.");
@@ -245,7 +247,7 @@ export async function runDoctor({
       + " Switch with `cursor-agent update --channel grok`, or install Grok Build from https://docs.grok.com/build/whats-new."
     );
   } else {
-    ({ auth, latestVersion, usage } = await probeAccount(spawnSpec, probeTimeoutMs, { signal }));
+    ({ auth, latestVersion, updateAvailable, usage } = await probeAccount(spawnSpec, probeTimeoutMs, { signal }));
     if (auth.status === "logged-out") warnings.push("grok is not logged in. Run `grok login`.");
   }
 
@@ -256,7 +258,7 @@ export async function runDoctor({
     ...(probe.error ? { error: probe.error } : {}),
     ...(latestVersion ? { latestVersion } : {}),
   };
-  if (agent.latestVersion) warnings.push(`grok ${agent.latestVersion} is available. Run \`grok update\`.`);
+  if (updateAvailable && agent.latestVersion) warnings.push(`grok ${agent.latestVersion} is available. Run \`grok update\`.`);
 
   /** @type {Record<string, any>} */
   const out = {

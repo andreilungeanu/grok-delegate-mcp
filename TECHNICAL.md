@@ -41,7 +41,7 @@ nothing to report are left out. It makes no model call.
 | `agent.command` | Resolved launcher command line, with `ACP_AGENT_COMMAND` / `ACP_AGENT_ARGS` applied. |
 | `agent.version` | `--version` output, or `null`. `found: false` means it is not installed; `found: true` with a `null` version means it exists but did not answer — `agent.error` says why. |
 | `agent.error` | Present only when `version` is `null` on a launcher that does exist, e.g. the probe timed out or `--version` exited non-zero. |
-| `agent.latestVersion` | Present when `grok update --check` names a newer release than the installed one. |
+| `agent.latestVersion` | The newest release `grok update --check` names; a warning when it is newer than the installed one. |
 | `auth.status` | `ok`, `logged-out` or `unknown`, from `grok whoami`. Probed only when `--version` answered as Grok Build 2.x. |
 | `auth.plan` | Plan from `grok usage`. |
 | `usage` | `period`, `usedPercent` and `resetsAt` from `grok usage`; absent when the CLI reports none. |
