@@ -28,7 +28,6 @@ test("package and plugin manifest versions stay in sync", () => {
   const pin = `grok-delegate-mcp@${pkg.version}`;
   assert.ok(JSON.stringify(read("../.mcp.copilot.json")).includes(pin), `../.mcp.copilot.json must pin ${pin}`);
   assert.ok(JSON.stringify(manifests[1].mcpServers).includes(pin), "Codex inline MCP config must pin the package version");
-  assert.ok(JSON.stringify(read("../mcp_config.json")).includes(pin), `../mcp_config.json must pin ${pin}`);
 
   const iconTag = `/v${pkg.version}/assets/`;
   for (const icon of registry.icons) {

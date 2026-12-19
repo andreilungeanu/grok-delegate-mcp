@@ -102,6 +102,8 @@ agy plugin install https://github.com/andreilungeanu/grok-delegate-mcp
 
 Restart the Antigravity app to load it. If you added `grok-delegate` to `mcp_config.json` by hand, remove that entry.
 
+The server runs the latest npm release at each start. The skill stays at the installed copy; to update it, run `agy plugin uninstall delegate-to-grok` and install again.
+
 Without the CLI, use the manual config under [Client-specific config locations](#client-specific-config-locations).
 
 ### GitHub Copilot CLI

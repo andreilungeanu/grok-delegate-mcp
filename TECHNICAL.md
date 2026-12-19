@@ -130,7 +130,8 @@ The agent process gets `GROK_SUBAGENTS=0` in every mode, and `GROK_DISABLE_AUTOU
 | `src/version.js` | Version read from `package.json`. |
 | `.claude-plugin/hooks.json`, `.claude-plugin/ensure-deps.mjs` | Claude/VS Code SessionStart dependency bootstrap. |
 | `skills/` | Shared plugin skill for host orchestration. |
-| `.mcp*.json`, `mcp_config.json` | Version-pinned host MCP server registrations. |
+| `.mcp*.json` | Version-pinned host MCP server registrations. |
+| `mcp_config.json` | Antigravity MCP server registration on npm's `latest` tag. |
 | `.claude-plugin/`, `.codex-plugin/`, `.antigravity-plugin/`, `.github/plugin/plugin.json` | Claude, Codex, Antigravity, and Copilot plugin manifests. |
 | `.agents/plugins/`, `.github/plugin/marketplace.json` | Codex and Copilot marketplace catalogs. |
 
