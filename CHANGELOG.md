@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-20
+
+### Changed
+
+- The Antigravity plugin runs `grok-delegate-mcp@latest`, so its server takes each release at
+  startup. Antigravity does not update Git installs: reinstall once to pick this up.
+- The release workflow pins and checksums `mcp-publisher`, pins npm, and passes dispatch tags
+  through the environment.
+
+### Fixed
+
+- `doctor` reports `agent.latestVersion` whenever `grok update --check` names a release, not only
+  when it is newer than the installed one.
+- A subagent's edits stay out of `filesReportedByEditTools`.
+
 ## [4.1.0] - 2026-12-02
 
 ### Changed
