@@ -395,6 +395,7 @@ export async function runDelegate({
 
   const make = clientFactory || ((opts) => new AcpClient(opts));
   const client = make({
+    cwd: workspace,
     onPlanHandoff: state.recordPlanHandoff,
     onQuestions: state.recordQuestions,
     // A subagent's write tool runs even in plan mode (measured); without subagents there is none.

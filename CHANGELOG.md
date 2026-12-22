@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The agent starts in the delegation's `workspace` instead of the MCP server's folder, so a Grok
+  Build sandbox profile applies to the workspace. A launch set through `ACP_AGENT_COMMAND` or
+  `ACP_AGENT_ARGS`, and a UNC workspace on Windows, still start in the server's folder.
+
 ## [4.1.1] - 2026-12-20
 
 ### Changed

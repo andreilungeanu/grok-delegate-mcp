@@ -43,7 +43,14 @@ export function overlayEnv(env, vars) {
 // shell:true on win32 lets a .cmd launcher resolve, and means cmd.exe parses the command line.
 // Safe only because both values come from the environment, already as trusted as this process.
 // Never route host- or caller-supplied values into them: that is command injection.
-export function resolveAcpSpawn() {
+// cwd: the folder to start the agent in, which is where Grok Build applies a sandbox profile (its
+// guide). It never reaches the command line. A launch the user overrides stays in the server's
+// folder, since its command or args may be relative to it.
+/**
+ * @param {string} [cwd]
+ * @returns {{ command: string, args: string[], options: { shell: boolean, env: NodeJS.ProcessEnv, cwd?: string } }}
+ */
+export function resolveAcpSpawn(cwd) {
   const win32 = process.platform === "win32";
   const env = win32 ? agentEnv() : { ...process.env };
   // Grok Build's guide: an agent run from the managed install updates itself in the background
@@ -60,7 +67,13 @@ export function resolveAcpSpawn() {
   const args = process.env.ACP_AGENT_ARGS
     ? splitArgs(process.env.ACP_AGENT_ARGS)
     : grok ? ["agent", "--no-leader", "stdio"] : ["acp"];
-  return { command, args, options: { shell: win32, env } };
+  const dir = cwd && !named && !process.env.ACP_AGENT_ARGS ? path.resolve(cwd) : null;
+  // cmd.exe cannot start in a UNC folder: it warns and moves to the Windows folder.
+  if (!dir || (win32 && dir.startsWith("\\\\"))) return { command, args, options: { shell: win32, env } };
+  // By full path: cmd.exe looks a bare name up in its current folder first, so a grok.cmd in the
+  // workspace would run in place of the installed one.
+  const file = findCommand(command, env);
+  return { command: file ? path.resolve(file) : command, args, options: { shell: win32, env, cwd: dir } };
 }
 
 // Under shell:true Node hands cmd.exe one unquoted line, so a value with a space or metacharacter

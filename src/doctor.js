@@ -216,7 +216,7 @@ async function runDeepHandshake({ spawnSpec, clientFactory, workspace, timeoutMs
 export async function runDoctor({
   getClientInfo = () => ({ capabilities: {}, version: {} }),
   deep = false,
-  spawnSpec = resolveAcpSpawn(),
+  spawnSpec: givenSpec,
   clientFactory = (opts) => new AcpClient(opts),
   workspace = process.cwd(),
   handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS,
@@ -225,6 +225,7 @@ export async function runDoctor({
   env = process.env,
   signal,
 } = {}) {
+  const spawnSpec = givenSpec ?? resolveAcpSpawn();
   const { version, protocolVersion } = getClientInfo();
   /** @type {string[]} */
   const warnings = [];
@@ -279,7 +280,9 @@ export async function runDoctor({
   out.warnings = warnings;
 
   if (deep) {
-    const { session, models } = await runDeepHandshake({ spawnSpec, clientFactory, workspace, timeoutMs: handshakeTimeoutMs, signal });
+    // Started where delegate starts it: in the workspace.
+    const handshakeSpec = givenSpec ?? resolveAcpSpawn(out.workspace.isDirectory ? workspace : undefined);
+    const { session, models } = await runDeepHandshake({ spawnSpec: handshakeSpec, clientFactory, workspace, timeoutMs: handshakeTimeoutMs, signal });
     out.session = session;
     if (!session.ok) warnings.push(`The ACP handshake failed: ${session.error}`);
     if (models) {

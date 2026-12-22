@@ -34,15 +34,16 @@ export class AcpClient extends EventEmitter {
   /**
    * @param {{
    *   spawnSpec?: { command: string, args: string[], options?: { env?: NodeJS.ProcessEnv, [key: string]: any } },
+   *   cwd?: string,
    *   agentEnv?: Record<string, string>,
    *   onPlanHandoff?: (planContent: any) => void,
    *   onQuestions?: (questions: any, toolCallId?: any) => void,
    *   registry?: import("./proc.js").ChildRegistry,
    * }} [opts]
    */
-  constructor({ spawnSpec, agentEnv, onPlanHandoff, onQuestions, registry = children } = {}) {
+  constructor({ spawnSpec, cwd, agentEnv, onPlanHandoff, onQuestions, registry = children } = {}) {
     super();
-    const spec = spawnSpec || resolveAcpSpawn();
+    const spec = spawnSpec || resolveAcpSpawn(cwd);
     // agentEnv: variables for this agent process alone, over the spec's environment.
     this.spawnSpec = agentEnv
       ? { ...spec, options: { ...spec.options, env: overlayEnv(spec.options?.env ?? process.env, agentEnv) } }
