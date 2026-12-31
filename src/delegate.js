@@ -8,10 +8,9 @@ import { makeTurnState } from "./turn-state.js";
 import { buildContextBlocks } from "./context-blocks.js";
 import { makeError } from "./errors.js";
 import { PLAN_PRIORITIES, PLAN_STATUSES } from "./acp-enums.js";
-import { effortSettings, isThoughtLevel, optionsFrom, resolveEffort } from "./model-options.js";
+import { DEFAULT_MODEL, checkEffort, chooseModel, effortSettings, isThoughtLevel, optionsFrom } from "./model-options.js";
 import { transcriptFrames } from "./jsonrpc.js";
 
-export const DEFAULT_MODEL = "grok-4.7";
 const EFFORT_SETTING = "reasoning_effort";
 // One token, so a caller's value cannot add a setting of its own to a model id.
 const SETTING_VALUE = /^[\w.-]+$/;
@@ -121,16 +120,6 @@ export function sameDirectory(a, b) {
   return canonical(a) === canonical(b);
 }
 
-// Rejected here, where session/new's model list can be named; set_model's own error does not.
-// Agents that report no list are left alone.
-function assertKnownModel(client, model) {
-  const available = client?.sessionModels?.availableModels;
-  if (!Array.isArray(available) || available.length === 0) return;
-  const ids = available.map((m) => m?.modelId).filter((id) => typeof id === "string");
-  if (ids.length === 0 || ids.includes(model)) return;
-  throw makeError("unknown-model", `Unknown model ${JSON.stringify(model)}. This agent offers: ${ids.join(", ")}.`);
-}
-
 // Options are not discoverable up front (session/new reports only the default model's; set_model
 // returns no list), so probe and read the rejection. Measured -32602s: "Unknown [model] config
 // option: X" (Cursor CLI with, Grok Build without) is no such knob; "Invalid value for X: Y" propagates.
@@ -142,22 +131,6 @@ async function applyConfig(client, sessionId, configId, value) {
     if (err?.code !== -32602 || !/unknown (?:model )?config option/i.test(err?.message || "")) throw err;
     return { unsupported: true };
   }
-}
-
-// With no model named: on a resume the model the session ran on, which the load reply reports
-// (measured); otherwise the default where the account offers it, else the model the session opened on.
-function chooseModel(client, model, resumed) {
-  const ids = (client?.sessionModels?.availableModels ?? []).map((m) => m?.modelId);
-  if (model !== undefined && /[[\]]/.test(model)) {
-    throw makeError("unknown-model", `Unknown model ${JSON.stringify(model)}: pass the bare id, and its settings as effort, fast and context.${ids.length ? ` This agent offers: ${ids.join(", ")}.` : ""}`);
-  }
-  if (model !== undefined) {
-    assertKnownModel(client, model);
-    return model;
-  }
-  const current = client?.sessionModels?.currentModelId;
-  if (resumed && typeof current === "string" && current && (!ids.length || ids.includes(current))) return current;
-  return ids.length && !ids.includes(DEFAULT_MODEL) && typeof current === "string" && current ? current : DEFAULT_MODEL;
 }
 
 // The id the agent lists for a mode: Grok Build names agent mode `default`.
@@ -173,27 +146,6 @@ function usageFrom(res) {
   const usage = res?._meta?.usage;
   const counts = USAGE_FIELDS.filter((k) => Number.isFinite(usage?.[k])).map((k) => [k, usage[k]]);
   return counts.length ? Object.fromEntries(counts) : undefined;
-}
-
-// For a model that lists an effort option: only an exact value it advertised passes, so a bad
-// token never reaches a billed prompt. Missing capability data is not reported as a caller mistake.
-function checkEffort(model, value, modelOptions) {
-  const resolved = resolveEffort(modelOptions, value);
-  if (resolved.status === "unavailable") {
-    throw makeError(
-      "effort-options-unavailable",
-      `Cannot validate effort ${JSON.stringify(value)} for ${JSON.stringify(model)}:`
-        + " the selected model did not report a usable effort option list."
-    );
-  }
-  if (resolved.status === "invalid") {
-    throw makeError(
-      "invalid-effort",
-      `Invalid effort ${JSON.stringify(value)} for ${JSON.stringify(model)}.`
-        + ` Accepted: ${JSON.stringify(resolved.accepted)}.`
-    );
-  }
-  return resolved;
 }
 
 async function applyEffort(client, sessionId, model, resolved) {

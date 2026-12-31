@@ -7,7 +7,8 @@ import { InMemoryTransport, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, 
 import { Client } from "@modelcontextprotocol/client";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { AcpClient } from "../src/acp-client.js";
-import { DEFAULT_MODEL, runDelegate as realRunDelegate } from "../src/delegate.js";
+import { runDelegate as realRunDelegate } from "../src/delegate.js";
+import { DEFAULT_MODEL } from "../src/model-options.js";
 import { runDelegateTool, buildServer, delegateInputSchema } from "../src/server.js";
 import { TASKS_EXTENSION, createTaskStore } from "../src/tasks.js";
 import { createChildRegistry } from "../src/proc.js";

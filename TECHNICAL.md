@@ -122,7 +122,7 @@ The agent process gets `GROK_SUBAGENTS=0` in every mode, and `GROK_DISABLE_AUTOU
 | `src/agent-reported-files.js` | Path normalization for `filesReportedByEditTools`. |
 | `src/doctor.js` | Diagnostics. |
 | `src/turn-state.js` | Per-turn accumulation and the `reset()` declaration replay applies. |
-| `src/model-options.js` | Model config-option resolution (`effort`, `context`). |
+| `src/model-options.js` | The default model, and the checks of `model` and `effort` against what the agent offers. |
 | `src/proc.js` | Liveness check and process kill. |
 | `src/shutdown.js` | Stops every agent, then exits, when the host goes away. |
 | `src/tasks.js` | MCP tasks a `delegate` call is answered with. |

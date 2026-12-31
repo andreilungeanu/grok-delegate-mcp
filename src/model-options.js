@@ -1,3 +1,7 @@
+import { makeError } from "./errors.js";
+
+export const DEFAULT_MODEL = "grok-4.7";
+
 // Config option ids differ per model, and a model rejects any id it does not declare. The set is
 // knowable only once a model is selected, from the configOptions the agent echoes back.
 
@@ -64,4 +68,51 @@ export function resolveEffort(options, value) {
   const pick = usable.find((o) => allowedValues(o).includes(value));
   if (pick === undefined) return { status: "invalid", accepted };
   return { status: "matched", id: pick.id, value };
+}
+
+// Rejected here, where session/new's model list can be named; set_model's own error does not.
+// Agents that report no list are left alone.
+function assertKnownModel(client, model) {
+  const available = client?.sessionModels?.availableModels;
+  if (!Array.isArray(available) || available.length === 0) return;
+  const ids = available.map((m) => m?.modelId).filter((id) => typeof id === "string");
+  if (ids.length === 0 || ids.includes(model)) return;
+  throw makeError("unknown-model", `Unknown model ${JSON.stringify(model)}. This agent offers: ${ids.join(", ")}.`);
+}
+
+// With no model named: on a resume the model the session ran on, which the load reply reports
+// (measured); otherwise the default where the account offers it, else the model the session opened on.
+export function chooseModel(client, model, resumed) {
+  const ids = (client?.sessionModels?.availableModels ?? []).map((m) => m?.modelId);
+  if (model !== undefined && /[[\]]/.test(model)) {
+    throw makeError("unknown-model", `Unknown model ${JSON.stringify(model)}: pass the bare id, and its settings as effort, fast and context.${ids.length ? ` This agent offers: ${ids.join(", ")}.` : ""}`);
+  }
+  if (model !== undefined) {
+    assertKnownModel(client, model);
+    return model;
+  }
+  const current = client?.sessionModels?.currentModelId;
+  if (resumed && typeof current === "string" && current && (!ids.length || ids.includes(current))) return current;
+  return ids.length && !ids.includes(DEFAULT_MODEL) && typeof current === "string" && current ? current : DEFAULT_MODEL;
+}
+
+// For a model that lists an effort option: only an exact value it advertised passes, so a bad
+// token never reaches a billed prompt. Missing capability data is not reported as a caller mistake.
+export function checkEffort(model, value, modelOptions) {
+  const resolved = resolveEffort(modelOptions, value);
+  if (resolved.status === "unavailable") {
+    throw makeError(
+      "effort-options-unavailable",
+      `Cannot validate effort ${JSON.stringify(value)} for ${JSON.stringify(model)}:`
+        + " the selected model did not report a usable effort option list."
+    );
+  }
+  if (resolved.status === "invalid") {
+    throw makeError(
+      "invalid-effort",
+      `Invalid effort ${JSON.stringify(value)} for ${JSON.stringify(model)}.`
+        + ` Accepted: ${JSON.stringify(resolved.accepted)}.`
+    );
+  }
+  return resolved;
 }
