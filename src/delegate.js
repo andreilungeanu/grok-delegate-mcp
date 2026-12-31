@@ -5,15 +5,12 @@ import { DEFAULT_HARD_CAP_MS, SessionSupervisor } from "./session-supervisor.js"
 import { normalizeAgentReportedFiles } from "./agent-reported-files.js";
 import { makeTurnState } from "./turn-state.js";
 import { buildContextBlocks } from "./context-blocks.js";
-import { openSession } from "./open-session.js";
+import { configureSession, openSession } from "./open-session.js";
 import { makeError, rpcNote } from "./errors.js";
 import { PLAN_PRIORITIES, PLAN_STATUSES } from "./acp-enums.js";
-import { DEFAULT_MODEL, checkEffort, chooseModel, effortSettings, isThoughtLevel, optionsFrom } from "./model-options.js";
+import { DEFAULT_MODEL } from "./model-options.js";
 import { transcriptFrames } from "./jsonrpc.js";
 
-const EFFORT_SETTING = "reasoning_effort";
-// One token, so a caller's value cannot add a setting of its own to a model id.
-const SETTING_VALUE = /^[\w.-]+$/;
 const DEFAULT_HANDSHAKE_MS = 60000;
 const DEFAULT_HEARTBEAT_MS = 30000;
 
@@ -56,25 +53,6 @@ function assertWorkspace(workspace) {
   }
 }
 
-// Options are not discoverable up front (session/new reports only the default model's; set_model
-// returns no list), so probe and read the rejection. Measured -32602s: "Unknown [model] config
-// option: X" (Cursor CLI with, Grok Build without) is no such knob; "Invalid value for X: Y" propagates.
-async function applyConfig(client, sessionId, configId, value) {
-  try {
-    const res = await client.setConfigOption(sessionId, configId, value);
-    return { unsupported: false, res };
-  } catch (err) {
-    if (err?.code !== -32602 || !/unknown (?:model )?config option/i.test(err?.message || "")) throw err;
-    return { unsupported: true };
-  }
-}
-
-// The id the agent lists for a mode: Grok Build names agent mode `default`.
-function modeIdFor(client, mode) {
-  const ids = (client?.sessionModes?.availableModes ?? []).map((m) => m?.id);
-  return mode === "agent" && !ids.includes("agent") && ids.includes("default") ? "default" : mode;
-}
-
 const USAGE_FIELDS = ["inputTokens", "outputTokens", "totalTokens", "cachedReadTokens", "cacheCreationTokens", "reasoningTokens"];
 
 // The turn's token counts from the prompt reply's _meta.usage; undefined when none is a number.
@@ -82,76 +60,6 @@ function usageFrom(res) {
   const usage = res?._meta?.usage;
   const counts = USAGE_FIELDS.filter((k) => Number.isFinite(usage?.[k])).map((k) => [k, usage[k]]);
   return counts.length ? Object.fromEntries(counts) : undefined;
-}
-
-async function applyEffort(client, sessionId, model, resolved) {
-  const r = await applyConfig(client, sessionId, resolved.id, resolved.value);
-  if (r.unsupported) {
-    throw makeError(
-      "effort-options-unavailable",
-      `Cannot apply effort ${JSON.stringify(resolved.value)} for ${JSON.stringify(model)}:`
-        + ` the selected model advertised option ${JSON.stringify(resolved.id)} but rejected it.`
-    );
-  }
-  return r.res;
-}
-
-// Selects a model id through the model option, whose reply lists the model's options where
-// set_model's does not (measured). An agent without that option, or without the method (-32601),
-// gets set_model, and no list.
-async function setModelId(client, sessionId, id) {
-  try {
-    const r = await applyConfig(client, sessionId, "model", id);
-    if (!r.unsupported) return optionsFrom(r.res);
-  } catch (err) {
-    if (err?.code !== -32601) throw err;
-  }
-  await client.setModel(sessionId, id);
-  return undefined;
-}
-
-// Grok Build takes a model's settings in its id, model[setting=value,...]. A refusal names one
-// setting (measured: "model 'composer-2.5' has no setting 'reasoning_effort'"); one that quotes
-// the whole id is taken as an agent with no settings in a model id, and the plain model runs.
-// Other wording is settled by the bare id: accepted, the settings were refused; refused, the model.
-async function selectModel(client, sessionId, model, settings, selected) {
-  const refused = [];
-  let rest = settings;
-  while (rest.length) {
-    const id = `${model}[${rest.map((s) => `${s.name}=${s.value}`).join(",")}]`;
-    try {
-      return { applied: rest, refused, sent: true, options: await setModelId(client, sessionId, id) };
-    } catch (err) {
-      if (err?.code !== -32602) throw err;
-      const detail = String(err.message).replace(/^Invalid params:\s*/, "");
-      const name = /setting '([^']+)'/.exec(detail)?.[1];
-      const unread = name === undefined && !detail.includes(id);
-      let options;
-      if (unread) {
-        try {
-          options = await setModelId(client, sessionId, model);
-        } catch (bare) {
-          throw bare?.code === -32602 ? err : bare;
-        }
-      }
-      const dropped = name !== undefined ? rest.filter((s) => s.name === name) : rest;
-      if (!dropped.length) throw err;
-      const effort = dropped.find((s) => s.name === EFFORT_SETTING);
-      if (effort && name === undefined) {
-        const why = unread ? `the agent refused ${id} and accepted ${model} alone` : "the model lists no effort option and the agent refused it in the model id";
-        throw makeError("effort-options-unavailable", `Cannot apply effort ${JSON.stringify(effort.value)} for ${JSON.stringify(model)}: ${why}: ${detail}`);
-      }
-      if (effort) {
-        throw makeError("invalid-effort", `Effort ${JSON.stringify(effort.value)} is not on offer for ${JSON.stringify(model)}: ${detail}. Omit effort or pass a value the account offers.`);
-      }
-      // Only a setting the caller asked for is worth a warning.
-      refused.push(...dropped.filter((s) => s.asked).map((s) => `${s.arg} ${s.value} was not applied: ${detail}`));
-      rest = rest.filter((s) => !dropped.includes(s));
-      if (unread) return { applied: [], refused, sent: true, options };
-    }
-  }
-  if (selected) return { applied: [], refused, sent: false };
-  return { applied: [], refused, sent: true, options: await setModelId(client, sessionId, model) };
 }
 
 /**
@@ -328,9 +236,8 @@ export async function runDelegate({
   const resumeNote = () => (resumeMissed
     ? `the agent has no session ${resumeSessionId}, so a fresh session was opened without that earlier work.`
     : undefined);
-  let effectiveEffort;
-  let chosenModel = model ?? DEFAULT_MODEL;
-  const settingWarnings = [];
+  /** @type {Awaited<ReturnType<typeof configureSession>>} */
+  let configured;
   const contextWarnings = [];
   // Set before the teardown in finally, which notes an unconfirmed stop on whichever is going out.
   /** @type {any} */
@@ -346,52 +253,7 @@ export async function runDelegate({
       resumeMissed = sess.resumeMissed === true;
       supervisor.setSessionId(sessionId);
       onSessionReady?.(sessionId, client);
-      chosenModel = chooseModel(client, model, !!resumeSessionId && !resumeMissed);
-      const ranOn = client.sessionModels?.currentModelId;
-      if (model === undefined && resumeSessionId && !resumeMissed && typeof ranOn === "string" && ranOn && ranOn !== chosenModel) {
-        settingWarnings.push(`session ${resumeSessionId} ran on ${ranOn}, which this account does not offer, so ${chosenModel} ran.`);
-      }
-      // A session serves the model it reports opening on, so a matching id is already selected.
-      let selected = client.sessionModels?.currentModelId === chosenModel;
-      // The selected model's options as last reported, for effectiveEffort.
-      let observedOptions = selected ? client.configOptions : undefined;
-      // Effort goes through the option a model lists for it (Grok Build's guide); where it lists
-      // none, effort is a setting in the model id like fast and context.
-      const settings = [];
-      let listedEffort;
-      if (effort !== undefined) {
-        // Which of the two depends on the model's own list, known once it is selected.
-        if (!selected) {
-          observedOptions = await setModelId(client, sessionId, chosenModel);
-          selected = true;
-        }
-        if (Array.isArray(observedOptions) && observedOptions.some(isThoughtLevel)) listedEffort = checkEffort(chosenModel, effort, observedOptions);
-        else if (SETTING_VALUE.test(effort)) settings.push({ name: EFFORT_SETTING, value: effort, arg: "effort", asked: true });
-        else throw makeError("invalid-effort", `Invalid effort ${JSON.stringify(effort)} for ${JSON.stringify(chosenModel)}: not a level name.`);
-      }
-      // Always sent: the guide has a model's bare name keep the session's tier, and fast=false pick the standard one.
-      settings.push({ name: "fast", value: String(fast), arg: "fast", asked: fast === true });
-      if (context !== undefined) {
-        if (SETTING_VALUE.test(context)) settings.push({ name: "context", value: context, arg: "context", asked: true });
-        else settingWarnings.push(`context ${context} was not applied: not a size label or a token count`);
-      }
-      const { applied, refused, sent, options } = await selectModel(client, sessionId, chosenModel, settings, selected);
-      settingWarnings.push(...refused);
-      if (sent) observedOptions = options;
-      // After the model id, which could otherwise undo it.
-      if (listedEffort) {
-        observedOptions = optionsFrom(await applyEffort(client, sessionId, chosenModel, listedEffort));
-        // The guide has a model without effort support drop the level; the reply then lists another.
-        const inForce = effortSettings(observedOptions)?.[listedEffort.id];
-        if (inForce !== undefined && inForce !== listedEffort.value) {
-          settingWarnings.push(`effort ${listedEffort.value} was not applied: the model reports ${inForce}`);
-        }
-      }
-      await client.setMode(sessionId, modeIdFor(client, mode));
-      // What the agent reported or accepted, never a requested value standing in for an unconfirmed one.
-      effectiveEffort = applied.some((s) => s.name === EFFORT_SETTING)
-        ? { [EFFORT_SETTING]: effort }
-        : effortSettings(observedOptions);
+      configured = await configureSession(client, { sessionId, resumed: !!resumeSessionId && !resumeMissed, model, effort, fast, context, mode });
       // Everything a session/load replay may have written belongs to the previous turn.
       state.reset();
       supervisor.promptStarted();
@@ -453,11 +315,11 @@ export async function runDelegate({
     // Only when another model ran than the one asked for, or than the default when none was: the
     // prompt reply names it, else the one selected.
     const reported = res?._meta?.modelId;
-    const servedModel = typeof reported === "string" && reported ? reported : chosenModel;
+    const servedModel = typeof reported === "string" && reported ? reported : configured.chosenModel;
     if (servedModel !== (model ?? DEFAULT_MODEL)) out.effectiveModel = servedModel;
     // Unlike effectiveModel, present whenever known: an omitted effort runs at whatever the agent
     // has saved for the model, and this is the only place the caller can see what that was.
-    if (effectiveEffort !== undefined) out.effectiveEffort = effectiveEffort;
+    if (configured.effectiveEffort !== undefined) out.effectiveEffort = configured.effectiveEffort;
     if (stopReason !== undefined) out.stopReason = stopReason;
     const usage = usageFrom(res);
     if (usage) out.usage = usage;
@@ -468,7 +330,7 @@ export async function runDelegate({
     if (running.length) {
       protocolWarnings.push(`${running.length} background task${running.length === 1 ? " was" : "s were"} still running when the turn ended and stopped with the agent: ${running.join("; ")}`);
     }
-    protocolWarnings.push(...settingWarnings);
+    protocolWarnings.push(...configured.warnings);
     protocolWarnings.push(...contextWarnings);
     protocolWarnings.push(...frameWarnings);
     // Only when the agent tracked todos: an empty list would read as "nothing done". The list
