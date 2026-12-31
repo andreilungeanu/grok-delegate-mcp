@@ -16,12 +16,14 @@ speculatively. A fast tier or context size that is not on offer is left out with
 `protocolWarnings` entry and the run goes on; an effort that is not on offer fails.
 
 `ask` runs no shell command and writes no file. `plan` refuses the write tool outside plan
-files, while shell commands still run and can change files. Every session starts with
-always-approve, or in Grok Build's auto mode with `approvals: "auto"`, and with cross-session
-memory off unless the server's environment sets `GROK_MEMORY`. A `requirements.toml` pin
-overrides either switch. In auto mode, an action Grok Build asks to approve and that is refused
-ends the turn with `stopReason: "cancelled"`, and `protocolWarnings` names it. Resume with a
-brief that avoids it; if the bridge refused it, you may instead do it yourself if the user agrees.
+files, while shell commands still run and can change files.
+
+Every session starts in Grok Build's auto mode, or with always-approve when the call sets
+`approvals: "always"`, and with cross-session memory off unless the server's environment sets
+`GROK_MEMORY`. A `requirements.toml` pin overrides either switch. A resume takes the mode of its own
+call. An action auto mode flags and nobody approves is left out while the run carries on, and
+`protocolWarnings` names it with the reason. Ask the user, then do it yourself or resume with
+`approvals: "always"`, which covers the whole turn.
 
 `contextFiles` resolve against `workspace` but are not limited to it; paths outside it may
 arrive unreadable on the agent side. Skipped files are reported in `protocolWarnings`.
@@ -42,7 +44,7 @@ arrive unreadable on the agent side. Skipped files are reported in `protocolWarn
 | `effectiveEffort` | The effort level in force when the prompt went out, as the agent reported or accepted it, keyed by option id: `{"reasoning_effort": "high"}`. Absent when the model lists no effort option and none was set; never read absence as a level. |
 | `usage` | Token counts for this turn: `inputTokens`, `outputTokens`, `totalTokens`, `cachedReadTokens`, `cacheCreationTokens`, `reasoningTokens`. |
 | `cancelRequested` | A cancel was issued mid-run. Tells a clean finish from one where the agent ignored the cancel. |
-| `protocolWarnings` | Non-fatal diagnostics: dropped or sanitized fields, a failed resume, a fast tier or context size that was not applied, an effort the model reported otherwise, skipped `contextFiles`, background tasks stopped with the agent at the end of the turn, an agent stop the bridge could not confirm. Read it whenever present. |
+| `protocolWarnings` | Non-fatal diagnostics: an action that was not approved, dropped or sanitized fields, a failed resume, a fast tier or context size that was not applied, an effort the model reported otherwise, skipped `contextFiles`, background tasks stopped with the agent at the end of the turn, an agent stop the bridge could not confirm. Read it whenever present. |
 
 ## Failures
 
@@ -69,7 +71,8 @@ resume had failed, meaning none of that work was in context.
 ## Running turns
 
 The agent can send nothing while a shell command runs, so mid-turn silence is normal and is not
-timed out. Only the 60 s setup deadline and the 6 h cap apply.
+timed out. Only the 60 s setup deadline and the 6 h cap apply. An approval form left
+unanswered for 10 minutes counts as refused, and the run carries on.
 
 `cancel` is advisory and the agent may finish the turn. The session stays cancellable, so call
 again with `force: true` to kill the process after a grace period; a force that cannot confirm

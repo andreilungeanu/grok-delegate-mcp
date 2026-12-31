@@ -50,7 +50,7 @@ export class AcpClient extends EventEmitter {
    *   registry?: import("./proc.js").ChildRegistry,
    * }} [opts]
    */
-  constructor({ spawnSpec, cwd, agentEnv, onPlanHandoff, onQuestions, approvals = "always", askPermission, onAnswer, registry = children } = {}) {
+  constructor({ spawnSpec, cwd, agentEnv, onPlanHandoff, onQuestions, approvals = "auto", askPermission, onAnswer, registry = children } = {}) {
     super();
     const spec = spawnSpec || resolveAcpSpawn(cwd);
     // agentEnv: variables for this agent process alone, over the spec's environment.

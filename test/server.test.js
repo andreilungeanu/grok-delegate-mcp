@@ -242,7 +242,7 @@ test("server advertises instructions, output schemas, and conservative tool anno
     // Assert the invariants a host cannot infer, not the prose carrying them: hosts that
     // never load the skill see only this string.
     const instructions = client.getInstructions();
-    assert.match(instructions, /auto-approved, in every mode/);
+    assert.match(instructions, /auto mode decides what the agent runs unasked, in every mode/);
     assert.match(instructions, /the CLI narrows ask and plan/);
     assert.match(instructions, /review git status and the diff after every run/);
     assert.match(instructions, /filesReportedByEditTools/);
@@ -255,7 +255,7 @@ test("server advertises instructions, output schemas, and conservative tool anno
     assert.deepEqual(Object.keys(tools).sort(), ["cancel", "delegate", "doctor"]);
     // The description is what a host reads immediately before calling, so it must not
     // reassert the workspace confinement the instructions just denied.
-    assert.match(tools.delegate.description, /every permission the agent requests, in any mode and anywhere on disk/i);
+    assert.match(tools.delegate.description, /anywhere on disk, in any mode/i);
     // A question ends the turn, so the description teaches questions → resume, not elicitation.
     assert.match(tools.delegate.description, /questions arrive in questions.*resumeSessionId/i);
     assert.ok(!/uses MCP elicitation/i.test(tools.delegate.description));

@@ -153,28 +153,28 @@ test("mode agent goes out as the id the agent lists for it", async () => {
   assert.deepEqual(await modeOf("ask"), ["ask"]);
 });
 
-test("a session opens and resumes with always-approve", async () => {
-  const fresh = await delegate({}, say("done"));
+test("with approvals always a session opens and resumes with always-approve", async () => {
+  const fresh = await delegate({ approvals: "always" }, say("done"));
   assert.equal(sent(fresh.received, "session/new")[0].params._meta.yoloMode, true);
-  const resumed = await delegate({ resumeSessionId: SID }, say("done"), { load: (cwd) => cwd });
+  const resumed = await delegate({ approvals: "always", resumeSessionId: SID }, say("done"), { load: (cwd) => cwd });
   assert.equal(resumed.out.resumed, true);
   assert.equal(sent(resumed.received, "session/load")[0].params._meta.yoloMode, true);
 });
 
-test("with approvals auto a session opens and resumes in auto mode, without always-approve", async () => {
-  const fresh = await delegate({ approvals: "auto" }, say("done"));
+test("a session opens and resumes in auto mode, without always-approve", async () => {
+  const fresh = await delegate({}, say("done"));
   assert.deepEqual(sent(fresh.received, "session/new")[0].params._meta, { autoMode: true, yoloMode: false });
-  const resumed = await delegate({ approvals: "auto", resumeSessionId: SID }, say("done"), { load: (cwd) => cwd });
+  const resumed = await delegate({ resumeSessionId: SID }, say("done"), { load: (cwd) => cwd });
   assert.equal(resumed.out.resumed, true);
   assert.deepEqual(sent(resumed.received, "session/load")[0].params._meta, { autoMode: true, yoloMode: false });
 });
 
 // Frames as grok 2.0.31 sent them in auto mode for a protected file: the diff, the permission
 // request, the failed write, and, as the refusal came with a followup_message, the rest of the turn.
-test("with approvals auto a permission request is rejected, named in protocolWarnings, and its write left out", async () => {
+test("a permission request nobody can answer is rejected, named in protocolWarnings, and its write left out", async () => {
   const target = path.join(workspace, ".claude", "settings.local.json");
   const title = `Write \`${target}\``;
-  const { out, received } = await delegate({ approvals: "auto" }, (agent, done) => {
+  const { out, received } = await delegate({}, (agent, done) => {
     agent.update(SID, message("I'll run the steps."));
     agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-w", title: "write", kind: "edit", status: "pending" });
     agent.update(SID, { sessionUpdate: "tool_call_update", toolCallId: "t-w", title, kind: "edit", content: [{ type: "diff", path: target, oldText: "", newText: "{}" }] });
@@ -207,7 +207,6 @@ const PERMISSION_OPTIONS = [
 test("an approval given after the turn was cancelled is not passed on, and its write is not reported", async () => {
   let client;
   const { out, received } = await delegate({
-    approvals: "auto",
     onSessionReady: (_sessionId, c) => { client = c; },
     askPermission: async () => { await client.cancel(SID); return "allow"; },
   }, (agent, done) => {
@@ -222,7 +221,7 @@ test("an approval given after the turn was cancelled is not passed on, and its w
 });
 
 test("the refusal warning names the action refused, not the last tool call", async () => {
-  const { out } = await delegate({ approvals: "auto", askPermission: async () => "unanswered" }, (agent, done) => {
+  const { out } = await delegate({ askPermission: async () => "unanswered" }, (agent, done) => {
     agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-1", title: "rm -rf build", kind: "execute", status: "pending" });
     agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-2", title: "npm test", kind: "execute", status: "pending" });
     ask(agent, 3, "session/request_permission", { sessionId: SID, toolCall: { toolCallId: "t-1", title: "rm -rf build" }, options: PERMISSION_OPTIONS }, () => done("cancelled"));
@@ -236,7 +235,7 @@ test("the refusal warning names the action refused, not the last tool call", asy
 test("what is approved the second time Grok asks is not reported as refused", async () => {
   const answers = ["declined", "allow"];
   const request = { sessionId: SID, toolCall: { toolCallId: "t-1", title: "npm publish", rawInput: { command: "npm publish" } }, options: PERMISSION_OPTIONS };
-  const { out } = await delegate({ approvals: "auto", askPermission: async () => answers.shift() }, (agent, done) =>
+  const { out } = await delegate({ askPermission: async () => answers.shift() }, (agent, done) =>
     ask(agent, 3, "session/request_permission", request, () => ask(agent, 4, "session/request_permission", request, () => { agent.update(SID, message("Published.")); done(); })));
   assert.equal(answers.length, 0);
   assert.equal(out.protocolWarnings, undefined);

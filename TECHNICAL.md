@@ -6,7 +6,7 @@ Details for integrators and contributors. For a quick start, see [README.md](REA
 
 MCP host (orchestrator) → MCP `delegate` tool → this bridge → **Grok Build** (`grok agent --no-leader stdio`) over ACP (stdio JSON-RPC).
 
-The bridge auto-approves every permission request unless a call sets `approvals: "auto"`, and returns named fields (`sessionId`, `filesReportedByEditTools`, optional `todos`) instead of scraping stdout.
+The bridge opens each session in Grok Build's auto mode, takes what that flags to the host's user or refuses it, and returns named fields (`sessionId`, `filesReportedByEditTools`, optional `todos`) instead of scraping stdout.
 
 ## `delegate` tool
 
@@ -73,11 +73,13 @@ not fail the call.
   `context` is left out, with a `protocolWarnings` entry when the caller asked for it; a refused
   `effort` fails the run. A
   refusal worded in a way the bridge does not recognise is settled by sending the bare id.
-- **Session**: `session/new` and `session/load` send `_meta: { yoloMode: true }`, Grok Build's
-  always-approve, or with `approvals: "auto"` `_meta: { autoMode: true, yoloMode: false }`;
-  without `yoloMode: false`, an always-approve in the user's Grok config wins over `autoMode` on
-  `session/new`. A load without these switches takes the launch's permission mode, not the one
-  the session was saved in. A resume with no `model` keeps the model the load reply reports.
+- **Session**: `session/new` and `session/load` send `_meta: { autoMode: true, yoloMode: false }`,
+  Grok Build's auto mode, or with `approvals: "always"` `_meta: { yoloMode: true }`, its
+  always-approve. Without `yoloMode: false`, an always-approve in the user's Grok config wins over
+  `autoMode` on `session/new`. A load without these switches takes the launch's permission mode,
+  not the one the session was saved in. With auto mode off in Grok Build
+  (`GROK_AUTO_PERMISSION_MODE=0`), the session follows the user's permission settings, and the
+  reply does not say so. A resume with no `model` keeps the model the load reply reports.
 - `session/prompt` requires a content-block array `[{ type: "text", text }]`.
 - **Effort**: config option ids and values differ per model and are known only once one is
   selected. `effort` is matched exactly against the selected model's live options and sent under
@@ -91,7 +93,17 @@ not fail the call.
   not returned in the result. While a turn runs, a `still working — <elapsed>, last agent frame
   <age> ago, running: <tool>` heartbeat is emitted, with `todo i/n: …` when todos are tracked.
   After the hard cap, stopping the agent takes up to 10 s more.
-- `session/request_permission` → the broadest allow option by `kind` (`allow_always`, else `allow_once`); if neither is offered the request is answered `cancelled` rather than selecting a reject. With `approvals: "auto"`, a `delegate` run as an MCP task for a host that offers form elicitation parks the request: the task enters `input_required` with one form per request, with no fields, naming the tool call by its title (`Write <path>`, or a command verbatim), and a `tasks/update` answering it `accept` selects `allow_once`, after which Grok Build carries on with the turn. Any other answer, no answer within 10 minutes, a cancel, or any other call selects `reject_once`, else `cancelled`, never an allow; the turn ends with `stopReason: "cancelled"` and a `_meta.cancellationCategory` of `PermissionRejected`, and a `protocolWarnings` entry names the last tool call and whether the host's user or the bridge refused it. `_x.ai/exit_plan_mode` (Grok Build) → answered with an error, which keeps the plan and ends the turn; its `planContent` becomes `result`, followed by any message the agent sends after it. `_x.ai/ask_user_question` → answered `chat_about_this`, which ends the turn; its questions become `questions` and `result` is what the agent said before asking.
+- `session/request_permission` in auto mode: a `delegate` run as an MCP task for a host that offers
+  form elicitation parks the request. The task enters `input_required` with one form per request,
+  with no fields, showing the workspace, the command or the tool's input, and Grok Build's reason.
+  A `tasks/update` answering it `accept` selects `allow_once`. Any other answer, no answer within
+  10 minutes, or any other call selects `reject_once` (`cancelled` where that is not offered), with a
+  `_meta.followup_message` telling the agent to leave the action out and carry on; without that
+  message a refused edit ends the turn with a `_meta.cancellationCategory` of `PermissionRejected`.
+  A request still open when the turn is cancelled is answered `cancelled`. `protocolWarnings` names
+  each refused action and why.
+- `session/request_permission` with `approvals: "always"` → the broadest allow option by `kind` (`allow_always`, else `allow_once`); if neither is offered the request is answered `cancelled` rather than selecting a reject.
+- `_x.ai/exit_plan_mode` (Grok Build) → answered with an error, which keeps the plan and ends the turn; its `planContent` becomes `result`, followed by any message the agent sends after it. `_x.ai/ask_user_question` → answered `chat_about_this`, which ends the turn; its questions become `questions` and `result` is what the agent said before asking.
 - **Cross-process resume** via `session/load`; unknown ids fall back to a fresh session.
 - **`filesReportedByEditTools`**: built solely from ACP `diff` content blocks in `tool_call_update`; no git inference.
 - **Long runs**: when the client passes a progress token, the bridge sends a progress notification every 30 s and on agent activity. Copilot CLI restarts its 180 s tool-call timer on each notification, Claude Code its 30 min idle window, and MCP TypeScript SDK clients only with `resetTimeoutOnProgress`. Deadlines that ignore progress: Codex `tool_timeout_sec` (default 300 s), Antigravity `timeoutSeconds` (default 180 s), Claude Code `MCP_TOOL_TIMEOUT` (default about 28 h). The Codex plugin sets `tool_timeout_sec` to 21660 s, so a `GROK_DELEGATE_HARD_CAP_MS` above 6 h 1 min still ends at Codex's deadline. The Antigravity plugin likewise sets `timeoutSeconds` to 21660 s. Child exit fails fast with stderr.

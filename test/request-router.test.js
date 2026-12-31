@@ -21,9 +21,9 @@ const PUSH = {
   _meta: { autoReview: { outcome: "blocked", explanation: "Pushing to main needs explicit authorization." } },
 };
 
-test("in auto mode a person's answer picks the one-time allow or reject, and a refusal tells Grok to carry on", async () => {
+test("a person's answer picks the one-time allow or reject, and a refusal tells Grok to carry on", async () => {
   for (const [answer, optionId, note] of [["allow", "allow-once"], ["declined", "reject-once", /declined.*carry on/], ["unanswered", "reject-once", /did not answer in time.*carry on/]]) {
-    const { router, responses } = harness({ approvals: "auto", askPermission: async () => answer });
+    const { router, responses } = harness({ askPermission: async () => answer });
     await router(21, "session/request_permission", PUSH);
     const [{ result }] = responses;
     assert.deepEqual(result.outcome, { outcome: "selected", optionId });
@@ -32,8 +32,8 @@ test("in auto mode a person's answer picks the one-time allow or reject, and a r
   }
 });
 
-test("in auto mode with nobody to ask, a request is refused and Grok carries on", async () => {
-  const { router, responses } = harness({ approvals: "auto" });
+test("with nobody to ask, a request is refused and Grok carries on", async () => {
+  const { router, responses } = harness();
   await router(23, "session/request_permission", PUSH);
   assert.equal(responses[0].result.outcome.optionId, "reject-once");
   assert.match(responses[0].result._meta.followup_message, /Nobody can approve this here/);
@@ -64,14 +64,14 @@ test("an approval form that cuts a long command keeps both ends and says how muc
   assert.equal(action.length, 200);
 });
 
-test("in auto mode request_permission without a one-time reject is cancelled, never an allow", async () => {
-  const { router, responses } = harness({ approvals: "auto" });
+test("request_permission without a one-time reject is cancelled, never an allow", async () => {
+  const { router, responses } = harness();
   await router(22, "session/request_permission", { options: [{ optionId: "allow-always", kind: "allow_always" }] });
   assert.deepEqual(responses, [{ id: 22, result: { outcome: { outcome: "cancelled" } } }]);
 });
 
-test("request_permission auto-selects allow_always", async () => {
-  const { router, responses } = harness();
+test("with approvals always request_permission auto-selects allow_always", async () => {
+  const { router, responses } = harness({ approvals: "always" });
   await router(5, "session/request_permission", {
     options: [
       { optionId: "allow-once", kind: "allow_once" },
@@ -82,8 +82,8 @@ test("request_permission auto-selects allow_always", async () => {
   assert.deepEqual(responses[0], { id: 5, result: { outcome: { outcome: "selected", optionId: "allow-always" } } });
 });
 
-test("request_permission falls back to allow_once when no allow_always is offered", async () => {
-  const { router, responses } = harness();
+test("with approvals always request_permission falls back to allow_once when no allow_always is offered", async () => {
+  const { router, responses } = harness({ approvals: "always" });
   await router(6, "session/request_permission", {
     options: [
       { optionId: "reject-always", kind: "reject_always" },
@@ -93,15 +93,15 @@ test("request_permission falls back to allow_once when no allow_always is offere
   assert.deepEqual(responses[0], { id: 6, result: { outcome: { outcome: "selected", optionId: "allow-once" } } });
 });
 
-test("request_permission with no options answers cancelled, not a selection without an id", async () => {
-  const { router, responses } = harness();
+test("with approvals always request_permission with no options answers cancelled, not a selection without an id", async () => {
+  const { router, responses } = harness({ approvals: "always" });
   await router(7, "session/request_permission", { options: [] });
   assert.deepEqual(responses[0], { id: 7, result: { outcome: { outcome: "cancelled" } } });
 });
 
 // Selecting opts[0] there would return a reject id as a `selected` outcome.
-test("request_permission with only reject options answers cancelled, never selects a reject", async () => {
-  const { router, responses } = harness();
+test("with approvals always request_permission with only reject options answers cancelled, never selects a reject", async () => {
+  const { router, responses } = harness({ approvals: "always" });
   await router(14, "session/request_permission", {
     options: [
       { optionId: "reject-once", kind: "reject_once" },

@@ -1,7 +1,7 @@
 // A fake ACP server: reads newline JSON-RPC on stdin, replies on stdout. Prompt streams a
 // diff-edit pair + message + end_turn; plan mode sends two plan updates, then _x.ai/exit_plan_mode.
-// A session opened in auto mode asks to approve its write first, as grok 2.0.31 does for a protected
-// file. Refused with a followup_message it carries on without the write; without one it ends the turn.
+// In auto mode a prompt naming a .claude/ file asks to approve the write first, as grok 2.0.31 does.
+// Refused with a followup_message it carries on without the write; without one it ends the turn.
 import readline from "node:readline";
 
 const EXIT_PLAN_REQ_ID = 9001;
@@ -141,7 +141,7 @@ rl.on("line", (line) => {
       return out({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error" } });
     }
     if (currentMode === "plan") return startPlanPrompt(m);
-    if (autoMode) return askPermission(m);
+    if (autoMode && JSON.stringify(m.params.prompt).includes(".claude/")) return askPermission(m);
     return finishAgentPrompt(m);
   }
   if (m.method === "session/cancel") return out({ jsonrpc: "2.0", id: m.id, result: {} });

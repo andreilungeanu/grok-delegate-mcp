@@ -1,4 +1,4 @@
-/** @typedef {"always" | "auto"} Approvals */
+/** @typedef {"auto" | "always"} Approvals */
 // action is one line for a status or a warning; form is what a person decides on.
 /** @typedef {{ toolCallId?: string, action: string, form: string }} Approval */
 /** @typedef {"allow" | "declined" | "unanswered" | "no-form" | "cancelled"} Answer */
@@ -56,7 +56,7 @@ const CARRY_ON = "Leave it undone, do not get the same effect another way, and c
  *   workspace?: string,
  * }} deps
  */
-export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission, onAnswer, turnOver, workspace }) {
+export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "auto", askPermission, onAnswer, turnOver, workspace }) {
   return async function handle(id, method, params) {
     try {
       if (method === "session/request_permission") {

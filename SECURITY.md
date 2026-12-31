@@ -2,15 +2,23 @@
 
 ## What this plugin does
 
-`grok-delegate-mcp` spawns **Grok Build** (`grok`) in your workspace and **auto-approves every
-permission it requests** over ACP, in every mode — `agent`, `plan` and `ask`. Each request is
-answered with the broadest allow option the agent offered (`allow_always`, else `allow_once`).
+`grok-delegate-mcp` spawns **Grok Build** (`grok`) in your workspace, in Grok Build's **auto
+mode**: routine work runs unasked, and Grok Build flags the rest, such as an edit to a settings or
+hook file, or a `git push` the brief does not clearly ask for. A flagged action goes to you as a
+form when the host runs `delegate` as an MCP task and offers form elicitation. When you decline,
+when nobody answers within 10 minutes, or when the host has no form, it is refused and the run
+carries on without it.
 
-The host can choose a lower level per call: `approvals: "auto"` opens the session in Grok Build's
-auto mode, where its classifier decides what runs. What it asks to approve and nobody approves,
-or that the host gives no way to ask about, is refused. The classifier is Grok Build's call, not
-a sandbox: in a test it let an `rm -rf` of a folder in the workspace and a `curl` upload of a
-file run unasked.
+What gets flagged is Grok Build's judgement, not a sandbox. Deleting a folder in the workspace,
+uploading a file with `curl` and reading a config file in the home folder can all run unasked.
+
+Where auto mode is switched off in Grok Build, a session follows the permission settings Grok Build
+loads for you, including those it imports from Claude Code. If these skip approvals, everything
+runs unasked.
+
+With `approvals: "always"` on a call, the session opens in Grok Build's always-approve, and the
+bridge answers each permission request with the broadest allow option the agent offered
+(`allow_always`, else `allow_once`).
 
 `workspace` is the agent's working directory, and a run can reach outside it. In `ask` the
 CLI refuses shell commands and file writes. In `plan` it refuses its write tool outside the

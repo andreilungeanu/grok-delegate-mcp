@@ -63,7 +63,7 @@ function assertWorkspace(workspace) {
  * }} [opts]
  */
 export async function runDelegate({
-  spec, mode = "agent", approvals = "always", askPermission, resumeSessionId, workspace,
+  spec, mode = "agent", approvals = "auto", askPermission, resumeSessionId, workspace,
   model, effort, fast = false, context, contextFiles, clientFactory,
   handshakeMs, hardCapMs,
   onSessionReady, onPromptSent, onTurnEnd, onProgress, progressThrottleMs = 2000,
