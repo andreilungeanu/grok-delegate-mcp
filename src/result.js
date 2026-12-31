@@ -35,7 +35,7 @@ const REFUSED = {
   declined: "the user declined it",
   unanswered: "nobody answered the form in time",
   cancelled: "the turn ended first",
-  "no-form": "this host has no form to ask the user with, so the bridge refused it",
+  "no-form": "this call has no way to ask the user, so the bridge refused it",
 };
 
 /**
@@ -78,7 +78,7 @@ export function buildResult(res, state, {
     }
   }
   for (const [action, answer] of state.refusals.values()) {
-    protocolWarnings.push(`Not approved: ${action}, because ${REFUSED[answer]}. If the user agrees, do it yourself or resume with approvals "always".`);
+    protocolWarnings.push(`Not approved: ${action}, because ${REFUSED[answer]}. Do it yourself only if the user agrees.`);
   }
   /** @type {any} */
   const out = {
