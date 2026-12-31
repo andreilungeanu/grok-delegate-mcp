@@ -1,7 +1,7 @@
 /** @typedef {"always" | "auto"} Approvals */
 // action is one line for a status or a warning; form is what a person decides on.
-/** @typedef {{ action: string, form: string }} Approval */
-/** @typedef {"allow" | "declined" | "unanswered" | "no-form"} Answer */
+/** @typedef {{ toolCallId?: string, action: string, form: string }} Approval */
+/** @typedef {"allow" | "declined" | "unanswered" | "no-form" | "cancelled"} Answer */
 // Asks a person, until the signal says the turn is over.
 /** @typedef {(approval: Approval, turnOver: AbortSignal) => Promise<Answer>} AskPermission */
 
@@ -18,13 +18,14 @@ function clip(text) {
 // new content, and _meta why it asks (measured). All of it is the agent's text: shown, never acted on.
 /** @param {any} params @param {string} [workspace] @returns {Approval} */
 export function describeApproval(params, workspace) {
-  const { title, rawInput } = params?.toolCall ?? {};
+  const { toolCallId, title, rawInput } = params?.toolCall ?? {};
   const input = Object.entries(rawInput && typeof rawInput === "object" ? rawInput : {})
     .filter(([key, value]) => key !== "variant" && key !== "description" && value !== false && value != null)
     .map(([key, value]) => { const text = typeof value === "string" ? value : JSON.stringify(value); return key === "command" ? text : `${key}: ${text}`; })
-    .join("\n");
+    .join("\n").trimEnd();
   const reason = params?._meta?.autoReview?.explanation ?? params?._meta?.description;
   return {
+    toolCallId,
     action: String(title || "a tool call").replace(/\s+/g, " ").trim().slice(0, 200),
     form: [
       `Grok asks for approval${workspace ? ` in ${workspace}` : ""}:`,
@@ -63,14 +64,15 @@ export function createRequestRouter({ respond, respondError, onPlanHandoff, onQu
         let pick, note;
         if (approvals === "auto") {
           const approval = describeApproval(params, workspace);
-          const answer = askPermission ? await askPermission(approval, turnOver) : "no-form";
+          const given = askPermission ? await askPermission(approval, turnOver) : "no-form";
+          const answer = turnOver?.aborted ? "cancelled" : given;
           // ACP has every request still open at a cancel answered `cancelled`, which is what no pick sends.
-          if (!turnOver?.aborted) {
+          if (answer !== "cancelled") {
             // Once, either way: no standing rule.
             pick = opts.find((o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"));
             if (answer !== "allow") note = { followup_message: `${REFUSAL_NOTE[answer]} ${CARRY_ON}` };
-            onAnswer?.(approval, answer);
           }
+          onAnswer?.(approval, answer);
         } else {
           // Allow kinds only: opts[0] can be a reject option, and selecting it silently denies.
           pick = opts.find((o) => o.kind === "allow_always") || opts.find((o) => o.kind === "allow_once");

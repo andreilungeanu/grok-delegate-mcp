@@ -204,14 +204,21 @@ const PERMISSION_OPTIONS = [
   { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
 ];
 
-test("an approval given after the turn was cancelled is not passed on", async () => {
+test("an approval given after the turn was cancelled is not passed on, and its write is not reported", async () => {
   let client;
-  const { received } = await delegate({
+  const { out, received } = await delegate({
     approvals: "auto",
     onSessionReady: (_sessionId, c) => { client = c; },
     askPermission: async () => { await client.cancel(SID); return "allow"; },
-  }, (agent, done) => ask(agent, 3, "session/request_permission", { sessionId: SID, toolCall: { toolCallId: "t-w", title: "rm -rf build" }, options: PERMISSION_OPTIONS }, () => done("cancelled")));
+  }, (agent, done) => {
+    // As grok 2.0.31 does: the diff comes before the request, and no failed status after the cancel.
+    agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-w", title: "write", kind: "edit", status: "pending" });
+    agent.update(SID, { sessionUpdate: "tool_call_update", toolCallId: "t-w", content: [{ type: "diff", path: path.join(workspace, "s.json"), oldText: "", newText: "{}" }] });
+    ask(agent, 3, "session/request_permission", { sessionId: SID, toolCall: { toolCallId: "t-w", title: "Write `s.json`" }, options: PERMISSION_OPTIONS }, () => done("cancelled"));
+  });
   assert.deepEqual(received.find((f) => f.id === 3 && !f.method).result, { outcome: { outcome: "cancelled" } });
+  assert.equal(out.filesReportedByEditTools, undefined);
+  assert.ok(!out.protocolWarnings?.some((warning) => warning.startsWith("Not approved")));
 });
 
 test("the refusal warning names the action refused, not the last tool call", async () => {

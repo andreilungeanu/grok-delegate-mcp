@@ -178,9 +178,11 @@ export function makeTurnState({ onProgress, progressThrottleMs = 2000 } = {}) {
     },
 
     // Grok can ask again for what was refused (measured), so the last answer stands.
-    recordAnswer({ action, form }, answer) {
-      if (answer === "allow") state.refusals.delete(form);
-      else state.refusals.set(form, [action, answer]);
+    recordAnswer({ toolCallId, action, form }, answer) {
+      if (answer === "allow") return void state.refusals.delete(form);
+      // Its diff came before the request, and a cancelled turn sends no failed status (measured).
+      state.edits.delete(toolCallId);
+      if (answer !== "cancelled") state.refusals.set(form, [action, answer]);
     },
 
     recordBackgroundTask(update) {
