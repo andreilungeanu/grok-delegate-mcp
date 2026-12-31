@@ -242,7 +242,7 @@ test("server advertises instructions, output schemas, and conservative tool anno
     // Assert the invariants a host cannot infer, not the prose carrying them: hosts that
     // never load the skill see only this string.
     const instructions = client.getInstructions();
-    assert.match(instructions, /auto mode decides what the agent runs unasked, in every mode/);
+    assert.match(instructions, /auto mode, which decides what the agent runs unasked/);
     assert.match(instructions, /the CLI narrows ask and plan/);
     assert.match(instructions, /review git status and the diff after every run/);
     assert.match(instructions, /filesReportedByEditTools/);

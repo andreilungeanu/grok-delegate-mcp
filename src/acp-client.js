@@ -9,9 +9,8 @@ import { makeError } from "./errors.js";
 
 const STDERR_CAP = 64 * 1024;
 
-// Grok Build's permission switches, sent on new and load alike: a load without them takes the
-// launch's permission mode (measured). yoloMode: false keeps an always-approve in the user's config
-// from winning over autoMode on session/new (measured).
+// Grok Build's permission switches, sent on new and load alike. Without yoloMode: false an
+// always-approve launch wins over autoMode, and on a load over the session's saved mode (measured).
 /** @type {Record<import("./request-router.js").Approvals, Record<string, boolean>>} */
 const SESSION_META = { always: { yoloMode: true }, auto: { autoMode: true, yoloMode: false } };
 

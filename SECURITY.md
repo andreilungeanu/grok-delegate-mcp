@@ -6,11 +6,11 @@
 mode**: routine work runs unasked, and Grok Build flags the rest, such as an edit to a settings or
 hook file, or a `git push` the brief does not clearly ask for. A flagged action goes to you as a
 form when the host runs `delegate` as an MCP task and offers form elicitation. When you decline,
-when nobody answers within 10 minutes, or when the host has no form, it is refused and the run
-carries on without it.
+when nobody answers within 10 minutes, or when the call has no way to ask you, it is refused and
+Grok Build is told to carry on without it. The result names what was not approved.
 
 What gets flagged is Grok Build's judgement, not a sandbox. Deleting a folder in the workspace,
-uploading a file with `curl` and reading a config file in the home folder can all run unasked.
+a `curl` upload and reading a config file in the home folder can all run unasked.
 
 Where auto mode is switched off in Grok Build, a session follows the permission settings Grok Build
 loads for you, including those it imports from Claude Code. If these skip approvals, everything

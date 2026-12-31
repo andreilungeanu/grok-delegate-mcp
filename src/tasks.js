@@ -13,7 +13,7 @@ const FAST_POLL_MS = 3000;
 const SLOW_POLL_MS = 10000;
 const FAST_POLL_FOR_MS = 60 * 1000;
 // A person at the host answers within minutes. Past that nobody is watching, and the agent would
-// hold its turn open until the hard cap; refused, the turn ends and the session can be resumed.
+// hold its turn open until the hard cap; refused, it leaves the action out and carries on.
 const ASK_TIMEOUT_MS = 10 * 60 * 1000;
 
 const capabilities = (ctx) => ctx?.mcpReq?.envelope?.[CLIENT_CAPABILITIES_META_KEY];

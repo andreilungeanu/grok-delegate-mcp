@@ -18,12 +18,12 @@ speculatively. A fast tier or context size that is not on offer is left out with
 `ask` runs no shell command and writes no file. `plan` refuses the write tool outside plan
 files, while shell commands still run and can change files.
 
-Every session starts in Grok Build's auto mode, or with always-approve when the call sets
-`approvals: "always"`, and with cross-session memory off unless the server's environment sets
+Every session asks for Grok Build's auto mode, or for always-approve when the call sets
+`approvals: "always"`, and starts with cross-session memory off unless the server's environment sets
 `GROK_MEMORY`. A `requirements.toml` pin overrides either switch. A resume takes the mode of its own
-call. An action auto mode flags and nobody approves is left out while the run carries on, and
-`protocolWarnings` names it with the reason. Ask the user, then do it yourself or resume with
-`approvals: "always"`, which covers the whole turn.
+call. An action auto mode flags and nobody approves is refused, the agent is told to carry on
+without it, and `protocolWarnings` names it with the reason. Do it yourself only if the user agrees.
+`approvals: "always"` covers every action of a turn, so it takes the user asking for that.
 
 `contextFiles` resolve against `workspace` but are not limited to it; paths outside it may
 arrive unreadable on the agent side. Skipped files are reported in `protocolWarnings`.
@@ -72,7 +72,7 @@ resume had failed, meaning none of that work was in context.
 
 The agent can send nothing while a shell command runs, so mid-turn silence is normal and is not
 timed out. Only the 60 s setup deadline and the 6 h cap apply. An approval form left
-unanswered for 10 minutes counts as refused, and the run carries on.
+unanswered for 10 minutes counts as refused.
 
 `cancel` is advisory and the agent may finish the turn. The session stays cancellable, so call
 again with `force: true` to kill the process after a grace period; a force that cannot confirm
