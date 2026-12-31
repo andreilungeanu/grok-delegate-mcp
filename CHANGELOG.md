@@ -6,18 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [4.2.0] - 2027-01-01
+
 ### Added
 
-- `delegate` takes `approvals`: `always`, the default, keeps Grok Build's always-approve;
-  `auto` opens the session in Grok Build's auto mode. What auto mode asks to approve goes to the
-  host's user as a form when `delegate` runs as an MCP task on a host with form elicitation, and
-  is otherwise refused, which ends the turn with `stopReason: "cancelled"`.
+- `delegate` takes `approvals`: `auto`, the default, or `always`, Grok Build's always-approve as in
+  earlier releases.
+
+### Changed
+
+- Delegations run in Grok Build's auto mode: routine work runs unasked, and an action it flags, such
+  as an edit to a settings or hook file, needs the user. The user approves it in a form where
+  `delegate` runs as an MCP task on a host with form elicitation, such as interactive Claude Code.
+  Elsewhere it is refused, the run carries on, and `protocolWarnings` names it.
 
 ### Fixed
 
 - The agent starts in the delegation's `workspace` instead of the MCP server's folder, so a Grok
   Build sandbox profile applies to the workspace. A launch set through `ACP_AGENT_COMMAND` or
   `ACP_AGENT_ARGS`, and a UNC workspace on Windows, still start in the server's folder.
+- A finished background delegation no longer keeps its Grok Build client in memory.
 
 ## [4.1.1] - 2026-12-20
 
