@@ -42,17 +42,17 @@ test("with nobody to ask, a request is refused and Grok carries on", async () =>
 test("an approval form shows the whole command, the folder and why Grok asks", () => {
   const { action, form } = describeApproval(PUSH, "D:\\proj");
   assert.equal(action, "Execute `git push origin main`");
-  assert.equal(form, "Grok asks for approval in D:\\proj:\n\ngit push origin main\n\nWhy it asks: Pushing to main needs explicit authorization.");
+  assert.equal(form, "Grok asks for approval in D:\\proj:\nExecute `git push origin main`\nWhy it asks: Pushing to main needs explicit authorization.");
 });
 
 // rawInput and _meta as grok 2.0.31 sends them for a protected file.
 test("an approval form shows what a write or an edit would put in the file", () => {
   const _meta = { kind: "claude_settings", description: "Note: This edit can install hooks." };
   const write = describeApproval({ toolCall: { title: "Write `s.json`", rawInput: { variant: "Write", file_path: "s.json", content: "{\"hooks\":{}}" } }, _meta });
-  assert.match(write.form, /file_path: s\.json\ncontent: \{"hooks":\{\}\}/);
-  assert.match(write.form, /Why it asks: This edit can install hooks\./);
+  // Claude Code shows the first three lines and folds the rest.
+  assert.equal(write.form, 'Grok asks for approval:\nWrite `s.json`\nWhy it asks: This edit can install hooks.\n\ncontent: {"hooks":{}}');
   const edit = describeApproval({ toolCall: { title: "Edit `s.json`", rawInput: { variant: "SearchReplace", file_path: "s.json", old_string: "a", new_string: "b", replace_all: false } }, _meta });
-  assert.match(edit.form, /old_string: a\nnew_string: b\n/);
+  assert.match(edit.form, /old_string: a\nnew_string: b$/);
 });
 
 test("an approval form that cuts a long command keeps both ends and says how much is missing", () => {

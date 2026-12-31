@@ -139,7 +139,7 @@ test("a task asks its host's user about a flagged write, and the answer allows i
       const waiting = await waitForTask(raw, result.taskId);
       assert.equal(waiting.status, "input_required");
       const [[key, request]] = Object.entries(waiting.inputRequests);
-      assert.match(request.params.message, /file_path: \.claude\/settings\.local\.json/);
+      assert.match(request.params.message, /Write `\.claude\/settings\.local\.json`/);
       assert.equal((await raw.send("tasks/update", { taskId: result.taskId, inputResponses: { [key]: response } }).reply).error, undefined);
       const done = await waitForTask(raw, result.taskId, (t) => t.status !== "working" && t.status !== "input_required");
       const out = payload(done.result);

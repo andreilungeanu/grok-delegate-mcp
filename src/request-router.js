@@ -19,20 +19,19 @@ function clip(text) {
 /** @param {any} params @param {string} [workspace] @returns {Approval} */
 export function describeApproval(params, workspace) {
   const { toolCallId, title, rawInput } = params?.toolCall ?? {};
+  const action = String(title || "a tool call").replace(/\s+/g, " ").trim().slice(0, 200);
   const input = Object.entries(rawInput && typeof rawInput === "object" ? rawInput : {})
     .filter(([key, value]) => key !== "variant" && key !== "description" && value !== false && value != null)
+    // The action line holds a short command or path whole.
+    .filter(([, value]) => !action.includes(`\`${value}\``))
     .map(([key, value]) => { const text = typeof value === "string" ? value : JSON.stringify(value); return key === "command" ? text : `${key}: ${text}`; })
     .join("\n").trimEnd();
   const reason = params?._meta?.autoReview?.explanation ?? params?._meta?.description;
-  return {
-    toolCallId,
-    action: String(title || "a tool call").replace(/\s+/g, " ").trim().slice(0, 200),
-    form: [
-      `Grok asks for approval${workspace ? ` in ${workspace}` : ""}:`,
-      clip(input || String(title || "a tool call")),
-      ...(typeof reason === "string" && reason ? [`Why it asks: ${reason.replace(/^Note: /, "")}`] : []),
-    ].join("\n\n"),
-  };
+  // What and why come first: Claude Code shows three lines of a form and folds the rest (measured).
+  const lines = [`Grok asks for approval${workspace ? ` in ${workspace}` : ""}:`, action];
+  if (typeof reason === "string" && reason) lines.push(`Why it asks: ${reason.replace(/^Note: /, "")}`);
+  if (input) lines.push("", clip(input));
+  return { toolCallId, action, form: lines.join("\n") };
 }
 
 // Sent with a refusal, it keeps the turn going: a refused write otherwise ends it (measured, 2.0.31).
