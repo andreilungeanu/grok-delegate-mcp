@@ -10,8 +10,8 @@ import { makeError } from "./errors.js";
 const STDERR_CAP = 64 * 1024;
 
 /** @typedef {"always" | "auto"} Approvals */
-// Asks a person to approve the action auto mode names.
-/** @typedef {(action: string) => Promise<"allow" | "reject">} AskPermission */
+// Asks a person to approve the action auto mode names, until the signal says the turn is over.
+/** @typedef {(action: string, turnOver: AbortSignal) => Promise<"allow" | "reject">} AskPermission */
 
 // Grok Build's permission switches, sent on new and load alike: a load without them takes the
 // launch's permission mode (measured). yoloMode: false keeps an always-approve in the user's config
@@ -67,6 +67,8 @@ export class AcpClient extends EventEmitter {
     this.onQuestions = onQuestions;
     this.approvals = approvals;
     this.askPermission = askPermission;
+    // Aborts once a cancel is sent or the turn is decided: an approval given later allows nothing.
+    this._turnOver = new AbortController();
     // The stderr tail an exit error quotes; not counted as activity.
     this.stderrBuffer = "";
     /** @type {Promise<boolean> | null} */
@@ -131,6 +133,7 @@ export class AcpClient extends EventEmitter {
       onQuestions: this.onQuestions,
       approvals: this.approvals,
       askPermission: this.askPermission,
+      turnOver: this._turnOver.signal,
     });
     return /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
       this.child.once("error", (e) => {
@@ -173,6 +176,7 @@ export class AcpClient extends EventEmitter {
   _advance(transition) {
     const next = PHASES[this._phase][transition];
     if (next) this._phase = next;
+    if (next && next !== "running") this._turnOver.abort();
     return next;
   }
 

@@ -129,15 +129,16 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
       task.ac.abort();
     },
     // Parks a permission request the agent sent until the host's user answers it in tasks/update,
-    // the wait times out, or the run ends. Each request is its own form; parallel ones show together.
-    /** @param {Task} task @param {string} action @returns {Promise<"allow" | "reject">} */
-    ask(task, action) {
-      if (!isRunning(task)) return Promise.resolve("reject");
+    // the wait times out, or the turn is over. Each request is its own form; parallel ones show together.
+    /** @param {Task} task @param {string} action @param {AbortSignal} [turnOver] @returns {Promise<"allow" | "reject">} */
+    ask(task, action, turnOver) {
+      if (!isRunning(task) || turnOver?.aborted) return Promise.resolve("reject");
       const key = `approval-${++askCount}`;
       const message = `Grok Build's auto mode asks to approve: ${action}`;
       return new Promise((resolve) => {
         const timer = setTimeout(() => settle(task, key, "reject"), askTimeoutMs);
         timer.unref?.();
+        turnOver?.addEventListener("abort", () => settle(task, key, "reject"), { once: true });
         const request = inputRequired.elicit({ message, requestedSchema: /** @type {any} */ (APPROVAL_SCHEMA) });
         task.asks.set(key, { request, answer: (answer) => { clearTimeout(timer); resolve(answer); } });
         task.status = "input_required";
@@ -211,7 +212,7 @@ export async function runAsTask({ run, signal, notify = () => {}, store, canAsk 
     onPromptSent: (sessionId, handle, resumeNote) => { task.sessionId = sessionId; task.handle = handle; task.resumeNote = resumeNote; markSent(); },
     onTurnEnd: () => { task.turnEnded = true; },
     // The agent asks only once the prompt is out, so the task is already the answer.
-    ...(canAsk ? { askPermission: (action) => store.ask(task, action) } : {}),
+    ...(canAsk ? { askPermission: (action, turnOver) => store.ask(task, action, turnOver) } : {}),
   }).then((result) => ({ result }), (error) => ({ error }));
   const first = await Promise.race([sent, outcome]);
   signal?.removeEventListener("abort", forward);

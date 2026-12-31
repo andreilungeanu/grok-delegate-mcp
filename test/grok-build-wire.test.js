@@ -198,6 +198,21 @@ test("with approvals auto a permission request is rejected, named in protocolWar
   z.object(delegateOutputShape).strict().parse(out);
 });
 
+const PERMISSION_OPTIONS = [
+  { optionId: "allow-once", name: "Yes", kind: "allow_once" },
+  { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
+];
+
+test("an approval given after the turn was cancelled is not passed on", async () => {
+  let client;
+  const { received } = await delegate({
+    approvals: "auto",
+    onSessionReady: (_sessionId, c) => { client = c; },
+    askPermission: async () => { await client.cancel(SID); return "allow"; },
+  }, (agent, done) => ask(agent, 3, "session/request_permission", { sessionId: SID, toolCall: { toolCallId: "t-w", title: "rm -rf build" }, options: PERMISSION_OPTIONS }, () => done("cancelled")));
+  assert.deepEqual(received.find((f) => f.id === 3 && !f.method).result, { outcome: { outcome: "cancelled" } });
+});
+
 test("effort is checked against the options the selected model reports, then set", async () => {
   const { out, received } = await delegate({ effort: "high" }, say("done"), { hasEffort: true });
   assert.deepEqual(optionsSet(received), [["reasoning_effort", "high"]]);

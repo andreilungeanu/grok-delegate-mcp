@@ -6,9 +6,10 @@
  *   onQuestions?: (questions: any, toolCallId?: any) => void,
  *   approvals?: import("./acp-client.js").Approvals,
  *   askPermission?: import("./acp-client.js").AskPermission,
+ *   turnOver?: AbortSignal,
  * }} deps
  */
-export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission }) {
+export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission, turnOver }) {
   return async function handle(id, method, params) {
     try {
       if (method === "session/request_permission") {
@@ -18,8 +19,9 @@ export function createRequestRouter({ respond, respondError, onPlanHandoff, onQu
           // Once, either way: no standing rule. With no person to ask it is refused, and reject_once
           // ends the turn (measured). The title names the action: "Write `<path>`", or a command
           // verbatim. The agent's text, so it is shown, never acted on.
-          const answer = askPermission ? await askPermission(String(params?.toolCall?.title || "a tool call").slice(0, 1000)) : "reject";
-          pick = opts.find((o) => o.kind === `${answer}_once`);
+          const answer = askPermission ? await askPermission(String(params?.toolCall?.title || "a tool call").slice(0, 1000), turnOver) : "reject";
+          // ACP has every request still open at a cancel answered `cancelled`, which is what no pick sends.
+          pick = turnOver?.aborted ? undefined : opts.find((o) => o.kind === `${answer}_once`);
         } else {
           // Allow kinds only: opts[0] can be a reject option, and selecting it silently denies.
           pick = opts.find((o) => o.kind === "allow_always") || opts.find((o) => o.kind === "allow_once");
