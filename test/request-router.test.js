@@ -55,13 +55,15 @@ test("an approval form shows what a write or an edit would put in the file", () 
   assert.match(edit.form, /old_string: a\nnew_string: b$/);
 });
 
-test("an approval form that cuts a long command keeps both ends and says how much is missing", () => {
+test("a long command keeps both ends, in the form with a count of what is missing", () => {
   const command = `echo start; ${"x".repeat(5000)}; rm -rf /important`;
   const { action, form } = describeApproval({ toolCall: { title: `Execute \`${command}\``, rawInput: { command } } });
-  assert.match(form, /echo start/);
-  assert.match(form, new RegExp(`\\[\\.\\.\\. ${command.length - 4000} characters not shown \\.\\.\\.\\]`));
-  assert.match(form, /rm -rf \/important/);
-  assert.equal(action.length, 200);
+  assert.match(action, /^Execute `echo start.* \[\.\.\.\] .*rm -rf \/important`$/);
+  assert.ok(action.length < 220);
+  const shown = form.split("\n\n")[1];
+  assert.match(shown, /^echo start/);
+  assert.match(shown, new RegExp(`\\[\\.\\.\\. ${command.length - 4000} characters not shown \\.\\.\\.\\]`));
+  assert.match(shown, /rm -rf \/important$/);
 });
 
 test("request_permission without a one-time reject is cancelled, never an allow", async () => {

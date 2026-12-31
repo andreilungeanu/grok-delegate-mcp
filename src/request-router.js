@@ -5,13 +5,10 @@
 // Asks a person, until the signal says the turn is over.
 /** @typedef {(approval: Approval, turnOver: AbortSignal) => Promise<Answer>} AskPermission */
 
-const MAX_FORM_TEXT = 4000;
-
 // Both ends stay: the part that matters can be the last command of a long script.
-function clip(text) {
-  if (text.length <= MAX_FORM_TEXT) return text;
-  const head = MAX_FORM_TEXT * 3 / 4, tail = MAX_FORM_TEXT / 4;
-  return `${text.slice(0, head)}\n[... ${text.length - head - tail} characters not shown ...]\n${text.slice(-tail)}`;
+/** @param {string} text @param {number} max @param {(missing: number) => string} gap */
+function clip(text, max, gap) {
+  return text.length <= max ? text : text.slice(0, max / 2) + gap(text.length - max) + text.slice(-max / 2);
 }
 
 // Grok Build's title is "Write `<path>`" or "Execute `<command>`"; rawInput holds the command or the
@@ -19,7 +16,7 @@ function clip(text) {
 /** @param {any} params @param {string} [workspace] @returns {Approval} */
 export function describeApproval(params, workspace) {
   const { toolCallId, title, rawInput } = params?.toolCall ?? {};
-  const action = String(title || "a tool call").replace(/\s+/g, " ").trim().slice(0, 200);
+  const action = clip(String(title || "a tool call").replace(/\s+/g, " ").trim(), 200, () => " [...] ");
   const input = Object.entries(rawInput && typeof rawInput === "object" ? rawInput : {})
     .filter(([key, value]) => key !== "variant" && key !== "description" && value !== false && value != null)
     // The action line holds a short command or path whole.
@@ -30,7 +27,7 @@ export function describeApproval(params, workspace) {
   // What and why come first: Claude Code shows three lines of a form and folds the rest (measured).
   const lines = [`Grok asks for approval${workspace ? ` in ${workspace}` : ""}:`, action];
   if (typeof reason === "string" && reason) lines.push(`Why it asks: ${reason.replace(/^Note: /, "")}`);
-  if (input) lines.push("", clip(input));
+  if (input) lines.push("", clip(input, 4000, (missing) => `\n[... ${missing} characters not shown ...]\n`));
   return { toolCallId, action, form: lines.join("\n") };
 }
 
