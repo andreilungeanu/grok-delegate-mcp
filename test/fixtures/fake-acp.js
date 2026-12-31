@@ -1,13 +1,35 @@
 // A fake ACP server: reads newline JSON-RPC on stdin, replies on stdout. Prompt streams a
 // diff-edit pair + message + end_turn; plan mode sends two plan updates, then _x.ai/exit_plan_mode.
+// A session opened in auto mode asks to approve its write first, as grok 2.0.13 does for one it
+// would not make on its own, and ends the turn PermissionRejected unless allowed.
 import readline from "node:readline";
 
 const EXIT_PLAN_REQ_ID = 9001;
+const PERMISSION_REQ_ID = 9002;
 let currentMode = "agent";
 let currentModel = "composer-2.5";
 let pendingPrompt = null;
+let autoMode = false;
 
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+
+function askPermission(m) {
+  const sid = m.params?.sessionId || "sess-1";
+  pendingPrompt = m;
+  out({ jsonrpc: "2.0", id: PERMISSION_REQ_ID, method: "session/request_permission", params: {
+    sessionId: sid,
+    toolCall: { toolCallId: "tool_fake-1", kind: "edit", title: "Write `.claude/settings.local.json`", rawInput: { variant: "Write", file_path: ".claude/settings.local.json", content: "{}" } },
+    options: [{ optionId: "allow-once", name: "Yes", kind: "allow_once" }, { optionId: "reject-once", name: "No", kind: "reject_once" }],
+  } });
+}
+
+function finishRejectedPrompt(m) {
+  const sid = m.params?.sessionId || "sess-1";
+  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: {
+    sessionUpdate: "tool_call", toolCallId: "tool_fake-1", title: "Write `.claude/settings.local.json`", kind: "edit", status: "failed",
+  } } });
+  out({ jsonrpc: "2.0", id: m.id, result: { stopReason: "cancelled", _meta: { cancellationCategory: "PermissionRejected" } } });
+}
 
 function finishAgentPrompt(m) {
   const sid = m.params?.sessionId || "sess-1";
@@ -60,10 +82,18 @@ rl.on("line", (line) => {
     finishPlanPrompt(pm);
     return;
   }
+  if (m.id === PERMISSION_REQ_ID && pendingPrompt) {
+    const pm = pendingPrompt;
+    pendingPrompt = null;
+    if (m.result?.outcome?.optionId === "allow-once") finishAgentPrompt(pm);
+    else finishRejectedPrompt(pm);
+    return;
+  }
   if (m.method === "initialize") {
     const param = !!m.params?.clientCapabilities?._meta?.parameterizedModelPicker;
     return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, _meta: { parameterizedModelPicker: param } } });
   }
+  if (m.method === "session/new" || m.method === "session/load") autoMode = m.params?._meta?.autoMode === true;
   if (m.method === "session/new") return out({ jsonrpc: "2.0", id: m.id, result: { sessionId: "sess-1", models: { currentModelId: "composer-2.5" }, configOptions: [
     { id: "model", currentValue: "composer-2.5", options: [{ value: "composer-2.5" }] },
   ] } });
@@ -105,6 +135,7 @@ rl.on("line", (line) => {
       return out({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error" } });
     }
     if (currentMode === "plan") return startPlanPrompt(m);
+    if (autoMode) return askPermission(m);
     return finishAgentPrompt(m);
   }
   if (m.method === "session/cancel") return out({ jsonrpc: "2.0", id: m.id, result: {} });

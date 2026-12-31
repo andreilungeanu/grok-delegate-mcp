@@ -4,18 +4,27 @@
  *   respondError: (id: any, code: number, message: string) => void,
  *   onPlanHandoff?: (planContent: any) => void,
  *   onQuestions?: (questions: any, toolCallId?: any) => void,
+ *   approvals?: import("./acp-client.js").Approvals,
+ *   askPermission?: import("./acp-client.js").AskPermission,
  * }} deps
  */
-export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions }) {
+export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission }) {
   return async function handle(id, method, params) {
     try {
       if (method === "session/request_permission") {
         const opts = params?.options || [];
-        // Allow kinds only: opts[0] can be a reject option, and selecting it silently denies.
-        const pick =
-          opts.find((o) => o.kind === "allow_always") ||
-          opts.find((o) => o.kind === "allow_once");
-        // With no allow option there is nothing to select; cancelled is the valid ACP answer.
+        let pick;
+        if (approvals === "auto") {
+          // Once, either way: no standing rule. With no person to ask it is refused, and reject_once
+          // ends the turn (measured). The title names the action: "Write `<path>`", or a command
+          // verbatim. The agent's text, so it is shown, never acted on.
+          const answer = askPermission ? await askPermission(String(params?.toolCall?.title || "a tool call").slice(0, 1000)) : "reject";
+          pick = opts.find((o) => o.kind === `${answer}_once`);
+        } else {
+          // Allow kinds only: opts[0] can be a reject option, and selecting it silently denies.
+          pick = opts.find((o) => o.kind === "allow_always") || opts.find((o) => o.kind === "allow_once");
+        }
+        // With no such option there is nothing to select; cancelled is the valid ACP answer.
         if (!pick?.optionId) return respond(id, { outcome: { outcome: "cancelled" } });
         return respond(id, { outcome: { outcome: "selected", optionId: pick.optionId } });
       }

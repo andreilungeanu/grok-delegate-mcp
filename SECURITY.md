@@ -6,6 +6,12 @@
 permission it requests** over ACP, in every mode — `agent`, `plan` and `ask`. Each request is
 answered with the broadest allow option the agent offered (`allow_always`, else `allow_once`).
 
+The host can choose a lower level per call: `approvals: "auto"` opens the session in Grok Build's
+auto mode, where its classifier decides what runs. What it asks to approve and nobody approves,
+or that the host gives no way to ask about, is refused. The classifier is Grok Build's call, not
+a sandbox: in a test it let an `rm -rf` of a folder in the workspace and a `curl` upload of a
+file run unasked.
+
 `workspace` is the agent's working directory, and a run can reach outside it. In `ask` the
 CLI refuses shell commands and file writes. In `plan` it refuses its write tool outside the
 plan file, while shell commands still run and can change files. In `agent`, delegated tasks

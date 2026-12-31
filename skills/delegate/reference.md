@@ -17,8 +17,11 @@ speculatively. A fast tier or context size that is not on offer is left out with
 
 `ask` runs no shell command and writes no file. `plan` refuses the write tool outside plan
 files, while shell commands still run and can change files. Every session starts with
-always-approve, and with cross-session memory off unless the server's environment sets
-`GROK_MEMORY`. A `requirements.toml` pin overrides either switch.
+always-approve, or in Grok Build's auto mode with `approvals: "auto"`, and with cross-session
+memory off unless the server's environment sets `GROK_MEMORY`. A `requirements.toml` pin
+overrides either switch. In auto mode, an action Grok Build asks to approve and that is refused
+ends the turn with `stopReason: "cancelled"`, and `protocolWarnings` names it. Resume with a
+brief that avoids it; if the bridge refused it, you may instead do it yourself if the user agrees.
 
 `contextFiles` resolve against `workspace` but are not limited to it; paths outside it may
 arrive unreadable on the agent side. Skipped files are reported in `protocolWarnings`.

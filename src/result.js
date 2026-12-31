@@ -36,11 +36,13 @@ export function sanitizeTodos(state) {
  * @param {ReturnType<typeof import("./turn-state.js").makeTurnState>} state
  * @param {{
  *   sessionId: string, resumed: boolean, workspace: string, mode: string, model?: string,
- *   chosenModel: string, effectiveEffort?: Record<string, string>, resumeNote?: string, warnings: string[],
+ *   chosenModel: string, effectiveEffort?: Record<string, string>, resumeNote?: string,
+ *   approvals: import("./acp-client.js").Approvals, asksUser: boolean, warnings: string[],
  * }} opts
  */
 export function buildResult(res, state, {
-  sessionId, resumed, workspace, mode, model, chosenModel, effectiveEffort, resumeNote, warnings,
+  sessionId, resumed, workspace, mode, model, chosenModel, effectiveEffort, resumeNote,
+  approvals, asksUser, warnings,
 }) {
   // A turn that ended on the agent's question hands back what it said before asking, if anything.
   const asked = state.questions.length > 0;
@@ -69,6 +71,12 @@ export function buildResult(res, state, {
       // end_turn is the normal case; only a refusal, a cancel or an output cap is surfaced.
       stopReason = res.stopReason;
     }
+  }
+  // The turn ended on a refused permission request (measured). In auto mode the bridge refuses,
+  // or the host's user when every request goes to one.
+  if (approvals === "auto" && res?._meta?.cancellationCategory === "PermissionRejected") {
+    const who = asksUser ? "the host's user did not allow it" : "the bridge refused it";
+    protocolWarnings.push(`Grok Build's auto mode asked to approve ${state.lastToolLabel || "a tool call"}; ${who}.`);
   }
   /** @type {any} */
   const out = {

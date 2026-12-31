@@ -49,7 +49,9 @@ function assertWorkspace(workspace) {
 
 /**
  * @param {{
- *   spec?: string, mode?: string, resumeSessionId?: string, workspace?: string,
+ *   spec?: string, mode?: string, approvals?: import("./acp-client.js").Approvals,
+ *   askPermission?: import("./acp-client.js").AskPermission,
+ *   resumeSessionId?: string, workspace?: string,
  *   model?: string, effort?: string, fast?: boolean, context?: string,
  *   contextFiles?: string[], clientFactory?: (opts: any) => any,
  *   handshakeMs?: number, hardCapMs?: number,
@@ -61,7 +63,7 @@ function assertWorkspace(workspace) {
  * }} [opts]
  */
 export async function runDelegate({
-  spec, mode = "agent", resumeSessionId, workspace,
+  spec, mode = "agent", approvals = "always", askPermission, resumeSessionId, workspace,
   model, effort, fast = false, context, contextFiles, clientFactory,
   handshakeMs, hardCapMs,
   onSessionReady, onPromptSent, onTurnEnd, onProgress, progressThrottleMs = 2000,
@@ -85,6 +87,8 @@ export async function runDelegate({
   const make = clientFactory || ((opts) => new AcpClient(opts));
   const client = make({
     cwd: workspace,
+    approvals,
+    askPermission,
     onPlanHandoff: state.recordPlanHandoff,
     onQuestions: state.recordQuestions,
     // A subagent's write tool runs even in plan mode (measured); without subagents there is none.
@@ -246,6 +250,7 @@ export async function runDelegate({
     out = buildResult(res, state, {
       sessionId, resumed: !!resumeSessionId && sessionId === resumeSessionId, workspace, mode, model,
       chosenModel: configured.chosenModel, effectiveEffort: configured.effectiveEffort, resumeNote: resumeNote(),
+      approvals, asksUser: !!askPermission,
       warnings: [...configured.warnings, ...contextWarnings, ...frameWarnings],
     });
     return out;
