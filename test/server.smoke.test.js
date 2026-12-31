@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { withDeadline } from "../src/proc.js";
 
 const run = promisify(execFile);
 const ENTRY = fileURLToPath(new URL("../src/server.js", import.meta.url));
@@ -75,6 +76,7 @@ function rawServer(env) {
     const id = ++nextId;
     const reply = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`no reply to ${method} in 15 s`)), 15000);
+      timer.unref();
       replies.set(id, (m) => { clearTimeout(timer); resolve(m); });
     });
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params: { ...params, _meta: {
@@ -187,7 +189,7 @@ test("a host whose stdout pipe breaks mid-task leaves no agent process behind", 
       await new Promise((r) => setTimeout(r, 100));
     }
     child.stdin.end();
-    const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 20000))]);
+    const code = await withDeadline(exited, 20000, "still running");
     assert.notEqual(code, "still running", "the server outlived its host");
     await new Promise((r) => setTimeout(r, 1000));
     assert.deepEqual(pids.filter(isAlive), [], "the agent and its descendants must be gone");
