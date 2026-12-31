@@ -8,19 +8,9 @@ const EFFORT_SETTING = "reasoning_effort";
 // One token, so a caller's value cannot add a setting of its own to a model id.
 const SETTING_VALUE = /^[\w.-]+$/;
 
-// Only a missing session justifies a fresh one. Code and wording together: 2026.08.11 returns
-// -32602 `Session "<id>" not found` when missing, but -32603 `Failed to load session "<id>": <cause>`
-// when restore fails, and the cause can carry the same words. A missed match costs a recoverable
-// resume-failed; a false one, a turn run without the caller's context.
-function isMissingSession(err) {
-  // Grok Build 2.0.6: -32603 FS_NOT_FOUND. A load from another existing directory succeeds
-  // (measured), and the workspace was checked, so the path it cannot find is the session's.
-  if (err?.code === -32603 && err?.dataCode === "FS_NOT_FOUND") return true;
-  const message = err?.message || "";
-  return err?.code === -32602
-    && /\bsession\b/i.test(message)
-    && /\bnot found\b|\bdoes not exist\b|\bunknown session\b|\bno such session\b/i.test(message);
-}
+// Only a missing session justifies a fresh one. A load from another existing directory succeeds
+// (measured), and the workspace was checked, so the path Grok Build cannot find is the session's.
+const isMissingSession = (err) => err?.code === -32603 && err?.dataCode === "FS_NOT_FOUND";
 
 export async function openSession(client, resumeSessionId, workspace) {
   if (!resumeSessionId) return client.newSession(workspace);
@@ -67,14 +57,14 @@ export function sameDirectory(a, b) {
 }
 
 // Options are not discoverable up front (session/new reports only the default model's; set_model
-// returns no list), so probe and read the rejection. Measured -32602s: "Unknown [model] config
-// option: X" (Cursor CLI with, Grok Build without) is no such knob; "Invalid value for X: Y" propagates.
+// returns no list), so probe and read the rejection: "unknown config option: X" (measured) is no such
+// knob, and any other propagates.
 async function applyConfig(client, sessionId, configId, value) {
   try {
     const res = await client.setConfigOption(sessionId, configId, value);
     return { unsupported: false, res };
   } catch (err) {
-    if (err?.code !== -32602 || !/unknown (?:model )?config option/i.test(err?.message || "")) throw err;
+    if (err?.code !== -32602 || !/unknown config option/i.test(err?.message || "")) throw err;
     return { unsupported: true };
   }
 }

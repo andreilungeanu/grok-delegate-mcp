@@ -6,7 +6,7 @@ const isTerminalToolStatus = (status) =>
   status === "completed" || status === "failed" || status === "cancelled";
 
 // Each stream reports its newest complete sentence, at most one per throttle window.
-// Capital-letter boundary: cursor-agent thoughts arrive as sentences with no separator.
+// Capital-letter boundary: Grok Build can send sentences with no separator (measured).
 const SENTENCE_END = /[.!?](?=\s|[A-Z])|\n/;
 const MARKDOWN_LINE = /^(?:[|#>`~*_=+-]|\d+[.)]\s)/;
 /**

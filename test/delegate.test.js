@@ -717,7 +717,7 @@ function hangingFactory({ todos: lists = [], emit, title, loadFails } = {}) {
   return () => {
     const client = stubClient("sess-forensics");
     client.loadSession = async () => {
-      if (loadFails) throw rpcError(-32602, "Invalid params: Session stale-id not found");
+      if (loadFails) throw Object.assign(rpcError(-32603, "Path not found: os error 3"), { dataCode: "FS_NOT_FOUND" });
     };
     client.cancel = async () => {};
     client.prompt = () => {

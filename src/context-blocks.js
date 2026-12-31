@@ -14,7 +14,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 // A resource_link hands the agent a path, so a file costs prompt space only if opened; it works
 // outside the workspace too. Images have no such form and go inline, gated on the advertised
-// capability: cursor-agent drops an unsupported block without error. Every skip is reported.
+// capability. Every skip is reported.
 export async function buildContextBlocks(contextFiles, workspace, client, warnings) {
   const blocks = [];
   // A glob plus an explicit path can resolve to one file; sending it twice wastes prompt space.

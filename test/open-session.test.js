@@ -120,7 +120,7 @@ const GROK_47_OPTIONS = [
   { id: "fast", options: vals("true", "false") },
 ];
 
-function configFactory({ onSet, onPrompt, refuse = [], refusal = "Unknown model config option", invalid = [], options = GPT_OPTIONS, noOptions = false, opensWith }) {
+function configFactory({ onSet, onPrompt, refuse = [], refusal = "unknown config option", invalid = [], options = GPT_OPTIONS, noOptions = false, opensWith }) {
   return () => {
     const client = stubClient("sess-cfg");
     if (opensWith) {
@@ -287,7 +287,7 @@ function effortReportFactory({ openedOn, opensWith, options, bare = [], refuse =
       return { sessionId: "sess-eff" };
     };
     client.setConfigOption = async (_sid, configId, value) => {
-      if (refuse.includes(configId)) throw rpcError(-32602, `Invalid params: Unknown model config option: ${configId}`);
+      if (refuse.includes(configId)) throw rpcError(-32602, `Invalid params: unknown config option: ${configId}`);
       onSet?.(configId, value);
       current = current.map((o) => (o.id === configId ? { ...o, currentValue: String(value) } : o));
       return bare.includes(configId) ? {} : { configOptions: current };
@@ -412,7 +412,7 @@ test("runDelegate preserves an agent rejection for an advertised exact effort", 
 test("runDelegate reports why a failed resume started a fresh session", async () => {
   const factory = () => {
     const client = stubClient("sess-fresh");
-    client.loadSession = async () => { throw rpcError(-32602, "Invalid params: Session old-id not found"); };
+    client.loadSession = async () => { throw Object.assign(rpcError(-32603, "Path not found: os error 3"), { dataCode: "FS_NOT_FOUND" }); };
     return client;
   };
   const out = await runDelegate({
@@ -421,19 +421,6 @@ test("runDelegate reports why a failed resume started a fresh session", async ()
   assert.equal(out.sessionId, "sess-fresh");
   assert.equal(out.resumed, undefined);
   assert.ok(out.protocolWarnings.includes("the agent has no session old-id, so a fresh session was opened without that earlier work."));
-});
-
-test("runDelegate starts fresh when Grok Build reports the session's files missing", async () => {
-  const factory = () => {
-    const client = stubClient("sess-fresh");
-    client.loadSession = async () => { throw Object.assign(rpcError(-32603, "Path not found: os error 3"), { dataCode: "FS_NOT_FOUND" }); };
-    return client;
-  };
-  const out = await runDelegate({
-    spec: "task", resumeSessionId: "old-id", workspace: process.cwd(), clientFactory: factory,
-  });
-  assert.equal(out.sessionId, "sess-fresh");
-  assert.ok(out.protocolWarnings.some((w) => w.startsWith("the agent has no session old-id,")));
 });
 
 // Falling back on *any* load failure ran the task in a fresh session, without the context the

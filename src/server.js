@@ -62,7 +62,7 @@ const taskStore = createTaskStore();
 
 // Read at connect, so only what decides whether to delegate at all. Call-time facts belong on
 // the parameter descriptions.
-export const SERVER_INSTRUCTIONS = `Ask Grok or hand it coding work through the delegate tool. Grok Build's auto mode decides what runs unasked; what it flags needs the user or is refused. agent reaches any file the user account can; the CLI narrows ask and plan as the mode argument describes. Scope workspace tightly and review git status and the diff after every run — filesReportedByEditTools carries only what the agent's edit tools reported; git is authoritative.`;
+const SERVER_INSTRUCTIONS = `Ask Grok or hand it coding work through the delegate tool. Grok Build's auto mode decides what runs unasked; what it flags needs the user or is refused. agent reaches any file the user account can; the CLI narrows ask and plan as the mode argument describes. Scope workspace tightly and review git status and the diff after every run — filesReportedByEditTools carries only what the agent's edit tools reported; git is authoritative.`;
 
 // Strict: an unknown key is almost always a typo, and a dropped resumeSessionId starts a new session.
 export const delegateInputSchema = z.object({
@@ -80,7 +80,7 @@ export const delegateInputSchema = z.object({
 }).strict();
 
 /** @returns {(message: string) => void} */
-export function progressNotifier(ctx) {
+function progressNotifier(ctx) {
   const progressToken = ctx?.mcpReq?._meta?.progressToken;
   if (progressToken == null) return () => {};
   let progress = 0;
@@ -312,7 +312,7 @@ export function buildServer({
 
 // A 2025-era client sends its identity once, in initialize, which stays authoritative on that
 // connection even if a request carries envelope keys; a 2026-07-28 one sends it with each request.
-export function clientInfoOf(server, ctx) {
+function clientInfoOf(server, ctx) {
   const envelope = ctx?.mcpReq?.envelope;
   return {
     capabilities: server.server.getClientCapabilities() ?? envelope?.[CLIENT_CAPABILITIES_META_KEY],

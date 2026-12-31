@@ -106,8 +106,7 @@ rl.on("line", (line) => {
   if (m.method === "session/load") {
     const sessionId = m.params?.sessionId;
     if (!sessionId || sessionId === "unknown") {
-      const label = sessionId || "";
-      return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid params", data: { message: `Session "${label}" not found` } } });
+      return out({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Path not found.", data: { detail: "The system cannot find the path specified. (os error 3)", code: "FS_NOT_FOUND" } } });
     }
     return out({ jsonrpc: "2.0", id: m.id, result: {
       modes: [{ id: "agent" }, { id: "plan" }, { id: "ask" }],

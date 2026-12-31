@@ -24,7 +24,7 @@ export function optionsFrom(res) {
   return Array.isArray(res?.configOptions) ? res.configOptions : undefined;
 }
 
-export function allowedValues(opt) {
+function allowedValues(opt) {
   return (Array.isArray(opt?.options) ? opt.options : [])
     .map((o) => o?.value)
     .filter((v) => typeof v === "string");
@@ -57,7 +57,7 @@ export function effortSettings(options) {
 
 // Only values the model advertised, as exact tokens, with no aliases or ranking table. No list, or
 // no effort option with a usable id and values, is unavailable.
-export function resolveEffort(options, value) {
+function resolveEffort(options, value) {
   if (!Array.isArray(options) || options.length === 0) return { status: "unavailable" };
 
   const candidates = options.filter(isThoughtLevel);
