@@ -119,7 +119,8 @@ not fail the call.
 | `ACP_E2E` | Set to `1` to run live e2e tests locally. |
 
 The agent process gets `GROK_SUBAGENTS=0` in every mode, and `GROK_DISABLE_AUTOUPDATER=1` and
-`GROK_MEMORY=0` unless the server's environment sets them.
+`GROK_MEMORY=0` unless the server's environment sets them. In `agent` mode Grok Build can still
+start a subagent from an `Execute` cell; it stops with the turn.
 
 ## Source layout
 
