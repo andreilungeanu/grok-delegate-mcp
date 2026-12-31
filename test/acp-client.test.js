@@ -328,14 +328,14 @@ test("stop() rejects in-flight RPCs when the child does not exit", async () => {
 // The agent answers every request 200 ms late, so the reply lands after endTurn().
 test("a setup reply that lands once the delegation ended is refused", async () => {
   const script = "require('readline').createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l);"
-    + " if (m.id !== undefined) setTimeout(() => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } }) + '\\n'), 200); });";
+    + " if (m.id !== undefined) setTimeout(() => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + '\\n'), 200); });";
   const client = new AcpClient({ spawnSpec: { command: process.execPath, args: ["-e", script], options: { shell: false } } });
   await client.start();
   try {
     const reply = client.initialize();
     client.endTurn();
     await assert.rejects(reply, { reason: "wire-closed" });
-    assert.equal(client.protocolVersion, undefined);
+    assert.equal(client.agentCapabilities, undefined);
   } finally {
     await client.stop();
   }

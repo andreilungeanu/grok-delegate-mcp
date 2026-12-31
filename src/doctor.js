@@ -40,7 +40,7 @@ function isJsLauncher(command) {
  * @param {{ signal?: AbortSignal, registry?: import("./proc.js").ChildRegistry, label?: string }} [opts]
  * @returns {Promise<{ found: boolean, code?: number | null, stdout?: string, error?: string }>}
  */
-export function runAgentCli(spawnSpec, cliArgs, timeoutMs, { signal, registry = children, label = "probe" } = {}) {
+function runAgentCli(spawnSpec, cliArgs, timeoutMs, { signal, registry = children, label = "probe" } = {}) {
   const { command, args, options } = spawnSpec;
   const launcher = String(command || "").replace(/^["']|["']$/g, "");
   const isJsScript = isJsLauncher(launcher);

@@ -18,7 +18,7 @@ export const DEFAULT_MODEL = "grok-4.7";
 const EFFORT_SETTING = "reasoning_effort";
 // One token, so a caller's value cannot add a setting of its own to a model id.
 const SETTING_VALUE = /^[\w.-]+$/;
-export const DEFAULT_HANDSHAKE_MS = 60000;
+const DEFAULT_HANDSHAKE_MS = 60000;
 const DEFAULT_HEARTBEAT_MS = 30000;
 
 // A malformed or non-positive value falls back to the default, so a blank var (Number("") is 0)
@@ -348,7 +348,7 @@ async function selectModel(client, sessionId, model, settings, selected) {
  *   spec?: string, mode?: string, resumeSessionId?: string, workspace?: string,
  *   model?: string, effort?: string, fast?: boolean, context?: string,
  *   contextFiles?: string[], clientFactory?: (opts: any) => any,
- *   handshakeMs?: number, hardCapMs?: number, timeoutMs?: number,
+ *   handshakeMs?: number, hardCapMs?: number,
  *   onSessionReady?: (sessionId: string, client: any) => void,
  *   onPromptSent?: (sessionId: string, resumeNote?: string) => void,
  *   onTurnEnd?: () => void,
@@ -359,7 +359,7 @@ async function selectModel(client, sessionId, model, settings, selected) {
 export async function runDelegate({
   spec, mode = "agent", resumeSessionId, workspace,
   model, effort, fast = false, context, contextFiles, clientFactory,
-  handshakeMs, hardCapMs, timeoutMs,
+  handshakeMs, hardCapMs,
   onSessionReady, onPromptSent, onTurnEnd, onProgress, progressThrottleMs = 2000,
   heartbeatMs = DEFAULT_HEARTBEAT_MS,
   signal,
@@ -374,7 +374,7 @@ export async function runDelegate({
   assertWorkspace(workspace);
   assertSpec(spec);
   const promptText = spec;
-  const capMs = hardCapMs ?? timeoutMs ?? envMs("GROK_DELEGATE_HARD_CAP_MS", DEFAULT_HARD_CAP_MS);
+  const capMs = hardCapMs ?? envMs("GROK_DELEGATE_HARD_CAP_MS", DEFAULT_HARD_CAP_MS);
   const shakeMs = handshakeMs ?? envMs("GROK_DELEGATE_HANDSHAKE_MS", DEFAULT_HANDSHAKE_MS);
   const state = makeTurnState({ onProgress, progressThrottleMs });
 
