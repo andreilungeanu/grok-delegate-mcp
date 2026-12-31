@@ -114,6 +114,7 @@ The agent process gets `GROK_SUBAGENTS=0` in every mode, and `GROK_DISABLE_AUTOU
 | `src/server.js` | MCP server (`delegate`, `cancel`, `doctor`). |
 | `src/delegate.js` | One delegation lifecycle. |
 | `src/context-blocks.js` | `contextFiles` as prompt blocks. |
+| `src/open-session.js` | Opens or resumes a session. |
 | `src/acp-client.js` | ACP client. |
 | `src/request-router.js` | Permission, plan hand-off and question routing. |
 | `src/jsonrpc.js` | NDJSON JSON-RPC peer. |
