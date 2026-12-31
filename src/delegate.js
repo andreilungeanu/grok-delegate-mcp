@@ -6,7 +6,7 @@ import { DEFAULT_HARD_CAP_MS, SessionSupervisor } from "./session-supervisor.js"
 import { normalizeAgentReportedFiles } from "./agent-reported-files.js";
 import { makeTurnState } from "./turn-state.js";
 import { buildContextBlocks } from "./context-blocks.js";
-import { makeError } from "./errors.js";
+import { makeError, rpcNote } from "./errors.js";
 import { PLAN_PRIORITIES, PLAN_STATUSES } from "./acp-enums.js";
 import { DEFAULT_MODEL, checkEffort, chooseModel, effortSettings, isThoughtLevel, optionsFrom } from "./model-options.js";
 import { transcriptFrames } from "./jsonrpc.js";
@@ -68,12 +68,6 @@ function isMissingSession(err) {
   return err?.code === -32602
     && /\bsession\b/i.test(message)
     && /\bnot found\b|\bdoes not exist\b|\bunknown session\b|\bno such session\b/i.test(message);
-}
-
-// The request and code of an error the agent answered with, as " (session/new JSON-RPC -32603)"; else "".
-function rpcNote(err) {
-  if (err?.reason || typeof err?.code !== "number") return "";
-  return ` (${err.method ? `${err.method} ` : ""}JSON-RPC ${err.code})`;
 }
 
 async function openSession(client, resumeSessionId, workspace) {
