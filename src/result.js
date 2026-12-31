@@ -34,6 +34,7 @@ export function sanitizeTodos(state) {
 const REFUSED = {
   declined: "the user declined it",
   unanswered: "nobody answered the form in time",
+  cancelled: "the turn ended first",
   "no-form": "this host has no form to ask the user with, so the bridge refused it",
 };
 

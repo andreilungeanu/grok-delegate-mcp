@@ -244,6 +244,9 @@ export async function runDelegate({
       } finally {
         // The result is assembled across later awaits; a frame trailing the turn must not join it.
         promptInFlight = false;
+        // A background subagent's approval can outlast the turn (measured); closed before the result
+        // is built, it is named there as not approved.
+        client.endTurn?.();
       }
     });
     state.thoughts.end();

@@ -155,10 +155,10 @@ test("mode agent goes out as the id the agent lists for it", async () => {
 
 test("with approvals always a session opens and resumes with always-approve", async () => {
   const fresh = await delegate({ approvals: "always" }, say("done"));
-  assert.equal(sent(fresh.received, "session/new")[0].params._meta.yoloMode, true);
+  assert.deepEqual(sent(fresh.received, "session/new")[0].params._meta, { yoloMode: true });
   const resumed = await delegate({ approvals: "always", resumeSessionId: SID }, say("done"), { load: (cwd) => cwd });
   assert.equal(resumed.out.resumed, true);
-  assert.equal(sent(resumed.received, "session/load")[0].params._meta.yoloMode, true);
+  assert.deepEqual(sent(resumed.received, "session/load")[0].params._meta, { yoloMode: true });
 });
 
 test("a session opens and resumes in auto mode, without always-approve", async () => {
@@ -217,7 +217,20 @@ test("an approval given after the turn was cancelled is not passed on, and its w
   });
   assert.deepEqual(received.find((f) => f.id === 3 && !f.method).result, { outcome: { outcome: "cancelled" } });
   assert.equal(out.filesReportedByEditTools, undefined);
-  assert.ok(!out.protocolWarnings?.some((warning) => warning.startsWith("Not approved")));
+});
+
+// A background subagent's request on grok 2.0.31: the main turn ends without waiting for it.
+test("an approval still open when the turn ends is closed and reported as not approved", async () => {
+  const { out, received } = await delegate({
+    askPermission: (_approval, turnOver) => new Promise((resolve) => turnOver.addEventListener("abort", () => resolve("unanswered"))),
+  }, (agent, done) => {
+    ask(agent, 3, "session/request_permission", { sessionId: SID, toolCall: { toolCallId: "t-w", title: "Write `s.json`" }, options: PERMISSION_OPTIONS }, () => {});
+    agent.update(SID, message("Done."));
+    done();
+  });
+  assert.deepEqual(received.find((f) => f.id === 3 && !f.method)?.result, { outcome: { outcome: "cancelled" } });
+  assert.equal(out.result, "Done.");
+  assert.match(out.protocolWarnings.join(), /Not approved: Write `s\.json`, because the turn ended first/);
 });
 
 test("the refusal warning names the action refused, not the last tool call", async () => {
@@ -232,12 +245,14 @@ test("the refusal warning names the action refused, not the last tool call", asy
   assert.doesNotMatch(warning, /npm test/);
 });
 
-test("what is approved the second time Grok asks is not reported as refused", async () => {
+test("what is approved the second time Grok asks goes through and is not reported as refused", async () => {
   const answers = ["declined", "allow"];
-  const request = { sessionId: SID, toolCall: { toolCallId: "t-1", title: "npm publish", rawInput: { command: "npm publish" } }, options: PERMISSION_OPTIONS };
-  const { out } = await delegate({ askPermission: async () => answers.shift() }, (agent, done) =>
-    ask(agent, 3, "session/request_permission", request, () => ask(agent, 4, "session/request_permission", request, () => { agent.update(SID, message("Published.")); done(); })));
-  assert.equal(answers.length, 0);
+  const request = { sessionId: SID, toolCall: { toolCallId: "t-1", title: "Execute `npm publish`", rawInput: { command: "npm publish" } }, options: PERMISSION_OPTIONS };
+  const { out, received } = await delegate({ askPermission: async () => answers.shift() }, (agent, done) =>
+    ask(agent, 3, "session/request_permission", request, () =>
+      ask(agent, 4, "session/request_permission", request, () => { agent.update(SID, message("Published.")); done(); })));
+  const picked = [3, 4].map((id) => received.find((f) => f.id === id && !f.method).result.outcome.optionId);
+  assert.deepEqual(picked, ["reject-once", "allow-once"]);
   assert.equal(out.protocolWarnings, undefined);
 });
 

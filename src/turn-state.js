@@ -182,7 +182,7 @@ export function makeTurnState({ onProgress, progressThrottleMs = 2000 } = {}) {
       if (answer === "allow") return void state.refusals.delete(form);
       // Its diff came before the request, and a cancelled turn sends no failed status (measured).
       state.edits.delete(toolCallId);
-      if (answer !== "cancelled") state.refusals.set(form, [action, answer]);
+      state.refusals.set(form, [action, answer]);
     },
 
     recordBackgroundTask(update) {
