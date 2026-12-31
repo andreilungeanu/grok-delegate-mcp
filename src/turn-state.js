@@ -58,6 +58,8 @@ function freshFields() {
     planHandoff: undefined,
     // What the agent asked through its question tool, which the bridge cannot answer.
     questions: [],
+    // Approvals auto mode asked for and did not get, each as { action, why }.
+    refusals: [],
     // What the agent said before its first question. What follows answers the bridge's reply, which
     // reads to the agent as a wish to clarify ("What would you like to clarify?", measured).
     questionLeadIn: undefined,

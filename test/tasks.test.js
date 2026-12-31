@@ -152,11 +152,12 @@ test("an approval parks the task in input_required with one form per request, an
   // Accepting the form is the approval.
   store.answer(task, { [k2]: { action: "accept" }, unknown: { action: "accept" } });
   assert.equal(await second, "allow");
+  assert.match(store.view(task).statusMessage, /rm -rf build/);
   assert.equal(store.view(task).status, "input_required");
   assert.deepEqual(Object.keys(store.view(task).inputRequests), [k1]);
   // Anything but accept refuses.
   store.answer(task, { [k1]: { action: "cancel" } });
-  assert.equal(await first, "reject");
+  assert.equal(await first, "declined");
   assert.equal(store.view(task).status, "working");
   assert.equal(store.view(task).inputRequests, undefined);
   assert.equal(store.view(task).statusMessage, undefined);
@@ -169,7 +170,7 @@ test("an approval nobody answers is refused after its wait, and a cancel or the 
   // The wait's timer is unref'd, so something else has to keep the event loop alive.
   const hold = setInterval(() => {}, 1000);
   try {
-    assert.equal(await store.ask(timedOut, "a"), "reject");
+    assert.equal(await store.ask(timedOut, "a"), "unanswered");
   } finally {
     clearInterval(hold);
   }
@@ -178,14 +179,14 @@ test("an approval nobody answers is refused after its wait, and a cancel or the 
   store.add(cancelled);
   const pending = store.ask(cancelled, "b");
   store.cancel(cancelled);
-  assert.equal(await pending, "reject");
+  assert.equal(await pending, "unanswered");
   assert.equal(cancelled.status, "cancelled");
-  assert.equal(await store.ask(cancelled, "c"), "reject");
+  assert.equal(await store.ask(cancelled, "c"), "unanswered");
   const ended = store.create();
   store.add(ended);
   const waiting = store.ask(ended, "d");
   store.finish(ended, { error: new Error("hard cap") });
-  assert.equal(await waiting, "reject");
+  assert.equal(await waiting, "unanswered");
   assert.equal(ended.status, "failed");
 });
 

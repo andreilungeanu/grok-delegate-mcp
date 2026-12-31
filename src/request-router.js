@@ -6,10 +6,11 @@
  *   onQuestions?: (questions: any, toolCallId?: any) => void,
  *   approvals?: import("./acp-client.js").Approvals,
  *   askPermission?: import("./acp-client.js").AskPermission,
+ *   onRefused?: (refusal: import("./acp-client.js").Refusal) => void,
  *   turnOver?: AbortSignal,
  * }} deps
  */
-export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission, turnOver }) {
+export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission, onRefused, turnOver }) {
   return async function handle(id, method, params) {
     try {
       if (method === "session/request_permission") {
@@ -19,9 +20,13 @@ export function createRequestRouter({ respond, respondError, onPlanHandoff, onQu
           // Once, either way: no standing rule. With no person to ask it is refused, and reject_once
           // ends the turn (measured). The title names the action: "Write `<path>`", or a command
           // verbatim. The agent's text, so it is shown, never acted on.
-          const answer = askPermission ? await askPermission(String(params?.toolCall?.title || "a tool call").slice(0, 1000), turnOver) : "reject";
+          const action = String(params?.toolCall?.title || "a tool call").slice(0, 1000);
+          const answer = askPermission ? await askPermission(action, turnOver) : "no-form";
           // ACP has every request still open at a cancel answered `cancelled`, which is what no pick sends.
-          pick = turnOver?.aborted ? undefined : opts.find((o) => o.kind === `${answer}_once`);
+          if (!turnOver?.aborted) {
+            if (answer !== "allow") onRefused?.({ action, why: answer });
+            pick = opts.find((o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"));
+          }
         } else {
           // Allow kinds only: opts[0] can be a reject option, and selecting it silently denies.
           pick = opts.find((o) => o.kind === "allow_always") || opts.find((o) => o.kind === "allow_once");

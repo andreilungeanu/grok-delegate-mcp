@@ -213,6 +213,18 @@ test("an approval given after the turn was cancelled is not passed on", async ()
   assert.deepEqual(received.find((f) => f.id === 3 && !f.method).result, { outcome: { outcome: "cancelled" } });
 });
 
+test("the refusal warning names the action refused, not the last tool call", async () => {
+  const { out } = await delegate({ approvals: "auto", askPermission: async () => "unanswered" }, (agent, done) => {
+    agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-1", title: "rm -rf build", kind: "execute", status: "pending" });
+    agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-2", title: "npm test", kind: "execute", status: "pending" });
+    ask(agent, 3, "session/request_permission", { sessionId: SID, toolCall: { toolCallId: "t-1", title: "rm -rf build" }, options: PERMISSION_OPTIONS }, () => done("cancelled"));
+  });
+  const [warning] = out.protocolWarnings.filter((w) => w.includes("asked to approve"));
+  assert.match(warning, /rm -rf build/);
+  assert.match(warning, /nobody answered/);
+  assert.doesNotMatch(warning, /npm test/);
+});
+
 test("effort is checked against the options the selected model reports, then set", async () => {
   const { out, received } = await delegate({ effort: "high" }, say("done"), { hasEffort: true });
   assert.deepEqual(optionsSet(received), [["reasoning_effort", "high"]]);

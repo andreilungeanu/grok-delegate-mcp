@@ -38,7 +38,7 @@ const APPROVAL_SCHEMA = { type: "object", properties: {} };
  *   createdAt: number, lastUpdatedAt: number, endedAt?: number, statusMessage?: string,
  *   sessionId?: string, handle?: any, resumeNote?: string, turnEnded: boolean, ac: AbortController,
  *   result?: any, error?: { code: number, message: string },
- *   asks: Map<string, { request: any, answer: (answer: "allow" | "reject") => void }>,
+ *   asks: Map<string, { request: any, message: string, answer: (answer: "allow" | "declined" | "unanswered") => void }>,
  * }} Task
  */
 
@@ -49,20 +49,21 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
   /** @type {Map<string, Task>} */
   const tasks = new Map();
   let askCount = 0;
-  /** @param {Task} task @param {string} key @param {"allow" | "reject"} answer */
+  /** @param {Task} task @param {string} key @param {"allow" | "declined" | "unanswered"} answer */
   const settle = (task, key, answer) => {
     const ask = task.asks.get(key);
     if (!ask) return;
     task.asks.delete(key);
     ask.answer(answer);
-    if (task.status === "input_required" && task.asks.size === 0) {
-      task.status = "working";
-      task.statusMessage = undefined;
+    if (task.status === "input_required") {
+      const open = [...task.asks.values()].at(-1);
+      if (!open) task.status = "working";
+      task.statusMessage = open?.message;
       task.lastUpdatedAt = now();
     }
   };
   /** @param {Task} task */
-  const refuseAll = (task) => { for (const key of [...task.asks.keys()]) settle(task, key, "reject"); };
+  const refuseAll = (task) => { for (const key of [...task.asks.keys()]) settle(task, key, "unanswered"); };
   // A dropped task's session, so its id still resumes it: the host shows the model only the task id.
   /** @type {Map<string, string>} */
   const sessions = new Map();
@@ -130,17 +131,17 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
     },
     // Parks a permission request the agent sent until the host's user answers it in tasks/update,
     // the wait times out, or the turn is over. Each request is its own form; parallel ones show together.
-    /** @param {Task} task @param {string} action @param {AbortSignal} [turnOver] @returns {Promise<"allow" | "reject">} */
+    /** @param {Task} task @param {string} action @param {AbortSignal} [turnOver] @returns {Promise<"allow" | "declined" | "unanswered">} */
     ask(task, action, turnOver) {
-      if (!isRunning(task) || turnOver?.aborted) return Promise.resolve("reject");
+      if (!isRunning(task) || turnOver?.aborted) return Promise.resolve("unanswered");
       const key = `approval-${++askCount}`;
       const message = `Grok Build's auto mode asks to approve: ${action}`;
       return new Promise((resolve) => {
-        const timer = setTimeout(() => settle(task, key, "reject"), askTimeoutMs);
+        const timer = setTimeout(() => settle(task, key, "unanswered"), askTimeoutMs);
         timer.unref?.();
-        turnOver?.addEventListener("abort", () => settle(task, key, "reject"), { once: true });
+        turnOver?.addEventListener("abort", () => settle(task, key, "unanswered"), { once: true });
         const request = inputRequired.elicit({ message, requestedSchema: /** @type {any} */ (APPROVAL_SCHEMA) });
-        task.asks.set(key, { request, answer: (answer) => { clearTimeout(timer); resolve(answer); } });
+        task.asks.set(key, { request, message, answer: (answer) => { clearTimeout(timer); resolve(answer); } });
         task.status = "input_required";
         task.statusMessage = message;
         task.lastUpdatedAt = now();
@@ -151,7 +152,7 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
       for (const key of Object.keys(responses)) {
         const view = inputResponse(responses, key);
         const allowed = view.kind === "elicit" && view.action === "accept";
-        settle(task, key, allowed ? "allow" : "reject");
+        settle(task, key, allowed ? "allow" : "declined");
       }
     },
     /** @param {Task} task */

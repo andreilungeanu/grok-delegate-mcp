@@ -146,7 +146,7 @@ test("with approvals auto a task asks its host's user, whose answer allows the w
         assert.deepEqual(out.filesReportedByEditTools, ["hello.txt"]);
       } else {
         assert.equal(out.stopReason, "cancelled");
-        assert.ok(out.protocolWarnings.some((w) => w.endsWith("the host's user did not allow it.")));
+        assert.ok(out.protocolWarnings.some((w) => w.includes("the user declined it")));
       }
     } finally {
       await raw.close();
@@ -162,7 +162,7 @@ test("with approvals auto a task whose host offers no form elicitation is refuse
     assert.equal(done.status, "completed");
     const out = payload(done.result);
     assert.equal(out.stopReason, "cancelled");
-    assert.ok(out.protocolWarnings.some((w) => w.endsWith("the bridge refused it.")));
+    assert.ok(out.protocolWarnings.some((w) => w.includes("the bridge refused it")));
   } finally {
     await raw.close();
   }

@@ -31,18 +31,23 @@ export function sanitizeTodos(state) {
   };
 }
 
+/** @type {Record<import("./acp-client.js").Refusal["why"], string>} */
+const REFUSED = {
+  declined: "the user declined it",
+  unanswered: "nobody answered the form in time",
+  "no-form": "this host has no form to ask the user with, so the bridge refused it",
+};
+
 /**
  * @param {any} res the prompt reply that ended the turn
  * @param {ReturnType<typeof import("./turn-state.js").makeTurnState>} state
  * @param {{
  *   sessionId: string, resumed: boolean, workspace: string, mode: string, model?: string,
- *   chosenModel: string, effectiveEffort?: Record<string, string>, resumeNote?: string,
- *   approvals: import("./acp-client.js").Approvals, asksUser: boolean, warnings: string[],
+ *   chosenModel: string, effectiveEffort?: Record<string, string>, resumeNote?: string, warnings: string[],
  * }} opts
  */
 export function buildResult(res, state, {
-  sessionId, resumed, workspace, mode, model, chosenModel, effectiveEffort, resumeNote,
-  approvals, asksUser, warnings,
+  sessionId, resumed, workspace, mode, model, chosenModel, effectiveEffort, resumeNote, warnings,
 }) {
   // A turn that ended on the agent's question hands back what it said before asking, if anything.
   const asked = state.questions.length > 0;
@@ -72,11 +77,8 @@ export function buildResult(res, state, {
       stopReason = res.stopReason;
     }
   }
-  // The turn ended on a refused permission request (measured). In auto mode the bridge refuses,
-  // or the host's user when every request goes to one.
-  if (approvals === "auto" && res?._meta?.cancellationCategory === "PermissionRejected") {
-    const who = asksUser ? "the host's user did not allow it" : "the bridge refused it";
-    protocolWarnings.push(`Grok Build's auto mode asked to approve ${state.lastToolLabel || "a tool call"}; ${who}.`);
+  for (const { action, why } of state.refusals) {
+    protocolWarnings.push(`Grok Build's auto mode asked to approve ${action}, and ${REFUSED[why]}. A refusal ends the turn, so the work may be unfinished.`);
   }
   /** @type {any} */
   const out = {

@@ -11,7 +11,8 @@ const STDERR_CAP = 64 * 1024;
 
 /** @typedef {"always" | "auto"} Approvals */
 // Asks a person to approve the action auto mode names, until the signal says the turn is over.
-/** @typedef {(action: string, turnOver: AbortSignal) => Promise<"allow" | "reject">} AskPermission */
+/** @typedef {{ action: string, why: "declined" | "unanswered" | "no-form" }} Refusal */
+/** @typedef {(action: string, turnOver: AbortSignal) => Promise<"allow" | "declined" | "unanswered">} AskPermission */
 
 // Grok Build's permission switches, sent on new and load alike: a load without them takes the
 // launch's permission mode (measured). yoloMode: false keeps an always-approve in the user's config
@@ -50,10 +51,11 @@ export class AcpClient extends EventEmitter {
    *   onQuestions?: (questions: any, toolCallId?: any) => void,
    *   approvals?: Approvals,
    *   askPermission?: AskPermission,
+   *   onRefused?: (refusal: Refusal) => void,
    *   registry?: import("./proc.js").ChildRegistry,
    * }} [opts]
    */
-  constructor({ spawnSpec, cwd, agentEnv, onPlanHandoff, onQuestions, approvals = "always", askPermission, registry = children } = {}) {
+  constructor({ spawnSpec, cwd, agentEnv, onPlanHandoff, onQuestions, approvals = "always", askPermission, onRefused, registry = children } = {}) {
     super();
     const spec = spawnSpec || resolveAcpSpawn(cwd);
     // agentEnv: variables for this agent process alone, over the spec's environment.
@@ -67,6 +69,7 @@ export class AcpClient extends EventEmitter {
     this.onQuestions = onQuestions;
     this.approvals = approvals;
     this.askPermission = askPermission;
+    this.onRefused = onRefused;
     // Aborts once a cancel is sent or the turn is decided: an approval given later allows nothing.
     this._turnOver = new AbortController();
     // The stderr tail an exit error quotes; not counted as activity.
@@ -133,6 +136,7 @@ export class AcpClient extends EventEmitter {
       onQuestions: this.onQuestions,
       approvals: this.approvals,
       askPermission: this.askPermission,
+      onRefused: this.onRefused,
       turnOver: this._turnOver.signal,
     });
     return /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
