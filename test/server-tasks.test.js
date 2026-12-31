@@ -283,6 +283,20 @@ test("cancel by task id reaches only that task's run, and a finished task's id r
   }
 });
 
+test("cancel by task id reaches a run that is waiting for an approval", async () => {
+  const pids = [];
+  const raw = await connectRaw({ runDelegate: realOver("fake-acp.js", {}, pids), tasks: createTaskStore(), forceGraceMs: 50 }, { elicitation: { form: {} } });
+  try {
+    const { result } = await raw.call({ approvals: "auto" }).reply;
+    assert.equal((await waitForTask(raw, result.taskId)).status, "input_required");
+    const reply = await raw.send("tools/call", { name: "cancel", arguments: { sessionId: result.taskId, force: true } }).reply;
+    assert.deepEqual(payload(reply.result), { status: "killed", sessionId: "sess-1" });
+    assert.ok(pids.every((pid) => !isAlive(pid)));
+  } finally {
+    await raw.close();
+  }
+});
+
 test("tasks/update needs its inputResponses map", async () => {
   let finish;
   const held = new Promise((resolve) => (finish = resolve));

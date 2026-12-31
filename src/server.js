@@ -11,7 +11,7 @@ import { runDoctor as runDoctorDefault } from "./doctor.js";
 import { VERSION, readPackageVersion } from "./version.js";
 import { children } from "./proc.js";
 import { installSignalCleanup } from "./shutdown.js";
-import { TASKS_EXTENSION, createTaskStore, elicitsForms, listsTasks, registerTaskHandlers, runAsTask } from "./tasks.js";
+import { TASKS_EXTENSION, createTaskStore, elicitsForms, isRunning, listsTasks, registerTaskHandlers, runAsTask } from "./tasks.js";
 
 const ICON_BASE = `https://raw.githubusercontent.com/andreilungeanu/grok-delegate-mcp/v${VERSION}/assets`;
 /** @type {Array<{ src: string, mimeType: string, sizes: string[], theme: "light" | "dark" }>} */
@@ -194,7 +194,7 @@ export function buildServer({
   const targetOf = (id) => {
     const task = tasks.get(id);
     if (!task?.sessionId) return { sessionId: id, handles: flights.get(id) };
-    const running = task.status === "working" && flights.get(task.sessionId)?.has(task.handle);
+    const running = isRunning(task) && flights.get(task.sessionId)?.has(task.handle);
     return { sessionId: task.sessionId, handles: new Set(running ? [task.handle] : []) };
   };
 

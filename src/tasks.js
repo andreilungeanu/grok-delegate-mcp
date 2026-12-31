@@ -42,7 +42,7 @@ const APPROVAL_SCHEMA = { type: "object", properties: {} };
  * }} Task
  */
 
-const running = (task) => task.status === "working" || task.status === "input_required";
+export const isRunning = (task) => task.status === "working" || task.status === "input_required";
 
 /** @param {{ now?: () => number, retainMs?: number, askTimeoutMs?: number }} [opts] */
 export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeoutMs = ASK_TIMEOUT_MS } = {}) {
@@ -98,7 +98,7 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
     finish(task, outcome) {
       // The client holds the whole run, and an idle server prunes nothing.
       task.handle = undefined;
-      if (running(task)) {
+      if (isRunning(task)) {
         // A run that ends while it waits, at the hard cap, takes no answer after.
         refuseAll(task);
         task.endedAt = task.lastUpdatedAt = now();
@@ -119,7 +119,7 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
     // A turn that has ended has its result decided, so a cancel leaves it, as the cancel tool does.
     /** @param {Task} task */
     cancel(task) {
-      if (!running(task) || task.turnEnded) return;
+      if (!isRunning(task) || task.turnEnded) return;
       task.status = "cancelled";
       refuseAll(task);
       const resume = task.sessionId ? `cancelled; resume with resumeSessionId ${task.sessionId}` : "cancelled";
@@ -132,7 +132,7 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
     // the wait times out, or the run ends. Each request is its own form; parallel ones show together.
     /** @param {Task} task @param {string} action @returns {Promise<"allow" | "reject">} */
     ask(task, action) {
-      if (!running(task)) return Promise.resolve("reject");
+      if (!isRunning(task)) return Promise.resolve("reject");
       const key = `approval-${++askCount}`;
       const message = `Grok Build's auto mode asks to approve: ${action}`;
       return new Promise((resolve) => {
