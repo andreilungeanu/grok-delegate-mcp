@@ -157,15 +157,46 @@ test("a task asks its host's user about a flagged write, and the answer allows i
   }
 });
 
-test("a flagged write is refused without waiting when the host offers no form elicitation", async () => {
-  const raw = await connectRaw({ runDelegate: realOver("fake-acp.js"), tasks: createTaskStore() }, { elicitation: { url: {} } });
+// `claude -p` offers forms but calls without the tasks extension.
+test("a flagged write is refused without waiting when the host offers no form or no task", async () => {
+  for (const [elicitation, tasks] of [[{ url: {} }, true], [{ form: {} }, false]]) {
+    const raw = await connectRaw({ runDelegate: realOver("fake-acp.js"), tasks: createTaskStore() }, { elicitation });
+    try {
+      const { result } = await raw.call(FLAGGED, { tasks }).reply;
+      const done = tasks ? await waitForTask(raw, result.taskId) : { status: "completed", result };
+      assert.equal(done.status, "completed");
+      const out = payload(done.result);
+      assert.equal(out.result, "Left out.");
+      assert.ok(out.protocolWarnings.some((w) => w.includes("this call has no way to ask the user")));
+    } finally {
+      await raw.close();
+    }
+  }
+});
+
+test("with approvals always a flagged write goes through unasked", async () => {
+  const raw = await connectRaw({ runDelegate: realOver("fake-acp.js"), tasks: createTaskStore() }, { elicitation: { form: {} } });
   try {
-    const { result } = await raw.call(FLAGGED).reply;
+    const { result } = await raw.call({ ...FLAGGED, approvals: "always" }).reply;
     const done = await waitForTask(raw, result.taskId);
     assert.equal(done.status, "completed");
-    const out = payload(done.result);
-    assert.equal(out.result, "Left out.");
-    assert.ok(out.protocolWarnings.some((w) => w.includes("the bridge refused it")));
+    assert.deepEqual(payload(done.result).filesReportedByEditTools, ["hello.txt"]);
+  } finally {
+    await raw.close();
+  }
+});
+
+test("tasks/cancel on a run that waits for an approval stops its agent", async () => {
+  const pids = [];
+  const raw = await connectRaw({ runDelegate: realOver("fake-acp.js", {}, pids), tasks: createTaskStore() }, { elicitation: { form: {} } });
+  try {
+    const { result } = await raw.call(FLAGGED).reply;
+    assert.equal((await waitForTask(raw, result.taskId)).status, "input_required");
+    await raw.send("tasks/cancel", { taskId: result.taskId }).reply;
+    const view = (await raw.send("tasks/get", { taskId: result.taskId }).reply).result;
+    assert.equal(view.status, "cancelled");
+    assert.equal(view.inputRequests, undefined);
+    assert.ok(await waitUntil(() => pids.every((pid) => !isAlive(pid))));
   } finally {
     await raw.close();
   }
@@ -293,8 +324,8 @@ test("cancel by task id reaches a run that waits for an approval, and a late acc
     const [key] = Object.keys((await waitForTask(raw, result.taskId)).inputRequests);
     const cancelled = await raw.send("tools/call", { name: "cancel", arguments: { sessionId: result.taskId } }).reply;
     assert.deepEqual(payload(cancelled.result), { status: "cancelled", sessionId: "sess-1" });
-    await raw.send("tasks/update", { taskId: result.taskId, inputResponses: { [key]: { action: "accept", content: {} } } }).reply;
     const done = await waitForTask(raw, result.taskId, (t) => t.status === "completed");
+    await raw.send("tasks/update", { taskId: result.taskId, inputResponses: { [key]: { action: "accept", content: {} } } }).reply;
     const out = payload(done.result);
     assert.equal(out.stopReason, "cancelled");
     assert.equal(out.cancelRequested, true);

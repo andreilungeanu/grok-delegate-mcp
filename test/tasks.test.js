@@ -165,18 +165,26 @@ test("an approval parks the task in input_required with one form per request, an
   assert.equal(store.view(task).statusMessage, undefined);
 });
 
-test("an approval nobody answers is refused after its wait, and a cancel or the run's end refuses it at once", async () => {
+test("an approval nobody answers is refused after its wait", async () => {
   const { store } = clockedStore({ askTimeoutMs: 20 });
   const timedOut = store.create();
   store.add(timedOut);
   // The wait's timer is unref'd, so something else has to keep the event loop alive.
   const hold = setInterval(() => {}, 1000);
   try {
-    assert.equal(await store.ask(timedOut, approval("a")), "unanswered");
+    const asked = Date.now();
+    const pending = store.ask(timedOut, approval("a"));
+    assert.equal(timedOut.status, "input_required");
+    assert.equal(await pending, "unanswered");
+    assert.ok(Date.now() - asked >= 15);
   } finally {
     clearInterval(hold);
   }
   assert.equal(timedOut.status, "working");
+});
+
+test("a cancel or the run's end refuses an open approval at once", async () => {
+  const { store } = clockedStore();
   const cancelled = store.create();
   store.add(cancelled);
   const pending = store.ask(cancelled, approval("b"));
