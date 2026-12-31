@@ -49,8 +49,8 @@ function assertWorkspace(workspace) {
 
 /**
  * @param {{
- *   spec?: string, mode?: string, approvals?: import("./acp-client.js").Approvals,
- *   askPermission?: import("./acp-client.js").AskPermission,
+ *   spec?: string, mode?: string, approvals?: import("./request-router.js").Approvals,
+ *   askPermission?: import("./request-router.js").AskPermission,
  *   resumeSessionId?: string, workspace?: string,
  *   model?: string, effort?: string, fast?: boolean, context?: string,
  *   contextFiles?: string[], clientFactory?: (opts: any) => any,

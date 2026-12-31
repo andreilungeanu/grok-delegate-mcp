@@ -1,12 +1,17 @@
+/** @typedef {"always" | "auto"} Approvals */
+/** @typedef {{ action: string, why: "declined" | "unanswered" | "no-form" }} Refusal */
+// Asks a person to approve the action auto mode names, until the signal says the turn is over.
+/** @typedef {(action: string, turnOver: AbortSignal) => Promise<"allow" | "declined" | "unanswered">} AskPermission */
+
 /**
  * @param {{
  *   respond: (id: any, result: any) => void,
  *   respondError: (id: any, code: number, message: string) => void,
  *   onPlanHandoff?: (planContent: any) => void,
  *   onQuestions?: (questions: any, toolCallId?: any) => void,
- *   approvals?: import("./acp-client.js").Approvals,
- *   askPermission?: import("./acp-client.js").AskPermission,
- *   onRefused?: (refusal: import("./acp-client.js").Refusal) => void,
+ *   approvals?: Approvals,
+ *   askPermission?: AskPermission,
+ *   onRefused?: (refusal: Refusal) => void,
  *   turnOver?: AbortSignal,
  * }} deps
  */

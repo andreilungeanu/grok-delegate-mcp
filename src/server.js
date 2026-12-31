@@ -105,7 +105,7 @@ export function progressNotifier(ctx) {
  *   onProgress?: (message: string) => void,
  *   onPromptSent?: (sessionId: string, handle: any, resumeNote?: string) => void,
  *   onTurnEnd?: () => void,
- *   askPermission?: import("./acp-client.js").AskPermission,
+ *   askPermission?: import("./request-router.js").AskPermission,
  * }} deps
  * @returns {Promise<import("@modelcontextprotocol/server").CallToolResult>}
  */

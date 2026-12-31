@@ -184,7 +184,7 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
  * @param {{
  *   run: (over: {
  *     signal: AbortSignal, onProgress: (m: string) => void, onPromptSent: (id: string, handle?: any, resumeNote?: string) => void,
- *     onTurnEnd: () => void, askPermission?: import("./acp-client.js").AskPermission,
+ *     onTurnEnd: () => void, askPermission?: import("./request-router.js").AskPermission,
  *   }) => Promise<any>,
  *   signal?: AbortSignal, notify?: (message: string) => void, store: ReturnType<typeof createTaskStore>,
  *   canAsk?: boolean,

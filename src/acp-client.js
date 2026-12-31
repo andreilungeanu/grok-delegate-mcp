@@ -9,15 +9,10 @@ import { makeError } from "./errors.js";
 
 const STDERR_CAP = 64 * 1024;
 
-/** @typedef {"always" | "auto"} Approvals */
-// Asks a person to approve the action auto mode names, until the signal says the turn is over.
-/** @typedef {{ action: string, why: "declined" | "unanswered" | "no-form" }} Refusal */
-/** @typedef {(action: string, turnOver: AbortSignal) => Promise<"allow" | "declined" | "unanswered">} AskPermission */
-
 // Grok Build's permission switches, sent on new and load alike: a load without them takes the
 // launch's permission mode (measured). yoloMode: false keeps an always-approve in the user's config
 // from winning over autoMode on session/new (measured).
-/** @type {Record<Approvals, Record<string, boolean>>} */
+/** @type {Record<import("./request-router.js").Approvals, Record<string, boolean>>} */
 const SESSION_META = { always: { yoloMode: true }, auto: { autoMode: true, yoloMode: false } };
 
 // Each phase lists the transitions it allows; any other is refused.
@@ -49,9 +44,9 @@ export class AcpClient extends EventEmitter {
    *   agentEnv?: Record<string, string>,
    *   onPlanHandoff?: (planContent: any) => void,
    *   onQuestions?: (questions: any, toolCallId?: any) => void,
-   *   approvals?: Approvals,
-   *   askPermission?: AskPermission,
-   *   onRefused?: (refusal: Refusal) => void,
+   *   approvals?: import("./request-router.js").Approvals,
+   *   askPermission?: import("./request-router.js").AskPermission,
+   *   onRefused?: (refusal: import("./request-router.js").Refusal) => void,
    *   registry?: import("./proc.js").ChildRegistry,
    * }} [opts]
    */

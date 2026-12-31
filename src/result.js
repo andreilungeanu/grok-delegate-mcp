@@ -31,7 +31,7 @@ export function sanitizeTodos(state) {
   };
 }
 
-/** @type {Record<import("./acp-client.js").Refusal["why"], string>} */
+/** @type {Record<import("./request-router.js").Refusal["why"], string>} */
 const REFUSED = {
   declined: "the user declined it",
   unanswered: "nobody answered the form in time",
