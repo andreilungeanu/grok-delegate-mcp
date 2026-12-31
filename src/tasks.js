@@ -38,7 +38,7 @@ const APPROVAL_SCHEMA = { type: "object", properties: {} };
  *   createdAt: number, lastUpdatedAt: number, endedAt?: number, statusMessage?: string,
  *   sessionId?: string, handle?: any, resumeNote?: string, turnEnded: boolean, ac: AbortController,
  *   result?: any, error?: { code: number, message: string },
- *   asks: Map<string, { request: any, message: string, answer: (answer: "allow" | "declined" | "unanswered") => void }>,
+ *   asks: Map<string, { request: any, message: string, answer: (answer: import("./request-router.js").Answer) => void }>,
  * }} Task
  */
 
@@ -49,7 +49,7 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
   /** @type {Map<string, Task>} */
   const tasks = new Map();
   let askCount = 0;
-  /** @param {Task} task @param {string} key @param {"allow" | "declined" | "unanswered"} answer */
+  /** @param {Task} task @param {string} key @param {import("./request-router.js").Answer} answer */
   const settle = (task, key, answer) => {
     const ask = task.asks.get(key);
     if (!ask) return;
@@ -131,16 +131,16 @@ export function createTaskStore({ now = Date.now, retainMs = RETAIN_MS, askTimeo
     },
     // Parks a permission request the agent sent until the host's user answers it in tasks/update,
     // the wait times out, or the turn is over. Each request is its own form; parallel ones show together.
-    /** @param {Task} task @param {string} action @param {AbortSignal} [turnOver] @returns {Promise<"allow" | "declined" | "unanswered">} */
-    ask(task, action, turnOver) {
+    /** @param {Task} task @param {import("./request-router.js").Approval} approval @param {AbortSignal} [turnOver] @returns {Promise<import("./request-router.js").Answer>} */
+    ask(task, { action, form }, turnOver) {
       if (!isRunning(task) || turnOver?.aborted) return Promise.resolve("unanswered");
       const key = `approval-${++askCount}`;
-      const message = `Grok Build's auto mode asks to approve: ${action}`;
+      const message = `waiting for approval: ${action}`;
       return new Promise((resolve) => {
         const timer = setTimeout(() => settle(task, key, "unanswered"), askTimeoutMs);
         timer.unref?.();
         turnOver?.addEventListener("abort", () => settle(task, key, "unanswered"), { once: true });
-        const request = inputRequired.elicit({ message, requestedSchema: /** @type {any} */ (APPROVAL_SCHEMA) });
+        const request = inputRequired.elicit({ message: form, requestedSchema: /** @type {any} */ (APPROVAL_SCHEMA) });
         task.asks.set(key, { request, message, answer: (answer) => { clearTimeout(timer); resolve(answer); } });
         task.status = "input_required";
         task.statusMessage = message;
@@ -213,7 +213,7 @@ export async function runAsTask({ run, signal, notify = () => {}, store, canAsk 
     onPromptSent: (sessionId, handle, resumeNote) => { task.sessionId = sessionId; task.handle = handle; task.resumeNote = resumeNote; markSent(); },
     onTurnEnd: () => { task.turnEnded = true; },
     // The agent asks only once the prompt is out, so the task is already the answer.
-    ...(canAsk ? { askPermission: (action, turnOver) => store.ask(task, action, turnOver) } : {}),
+    ...(canAsk ? { askPermission: (approval, turnOver) => store.ask(task, approval, turnOver) } : {}),
   }).then((result) => ({ result }), (error) => ({ error }));
   const first = await Promise.race([sent, outcome]);
   signal?.removeEventListener("abort", forward);

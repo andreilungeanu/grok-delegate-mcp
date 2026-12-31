@@ -46,11 +46,11 @@ export class AcpClient extends EventEmitter {
    *   onQuestions?: (questions: any, toolCallId?: any) => void,
    *   approvals?: import("./request-router.js").Approvals,
    *   askPermission?: import("./request-router.js").AskPermission,
-   *   onRefused?: (refusal: import("./request-router.js").Refusal) => void,
+   *   onAnswer?: (approval: import("./request-router.js").Approval, answer: import("./request-router.js").Answer) => void,
    *   registry?: import("./proc.js").ChildRegistry,
    * }} [opts]
    */
-  constructor({ spawnSpec, cwd, agentEnv, onPlanHandoff, onQuestions, approvals = "always", askPermission, onRefused, registry = children } = {}) {
+  constructor({ spawnSpec, cwd, agentEnv, onPlanHandoff, onQuestions, approvals = "always", askPermission, onAnswer, registry = children } = {}) {
     super();
     const spec = spawnSpec || resolveAcpSpawn(cwd);
     // agentEnv: variables for this agent process alone, over the spec's environment.
@@ -62,9 +62,10 @@ export class AcpClient extends EventEmitter {
     this._child = null;
     this.onPlanHandoff = onPlanHandoff;
     this.onQuestions = onQuestions;
+    this.cwd = cwd;
     this.approvals = approvals;
     this.askPermission = askPermission;
-    this.onRefused = onRefused;
+    this.onAnswer = onAnswer;
     // Aborts once a cancel is sent or the turn is decided: an approval given later allows nothing.
     this._turnOver = new AbortController();
     // The stderr tail an exit error quotes; not counted as activity.
@@ -131,8 +132,9 @@ export class AcpClient extends EventEmitter {
       onQuestions: this.onQuestions,
       approvals: this.approvals,
       askPermission: this.askPermission,
-      onRefused: this.onRefused,
+      onAnswer: this.onAnswer,
       turnOver: this._turnOver.signal,
+      workspace: this.cwd,
     });
     return /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
       this.child.once("error", (e) => {

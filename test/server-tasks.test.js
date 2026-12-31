@@ -129,7 +129,7 @@ test("delegate answers a request listing the tasks extension with a task whose r
   }
 });
 
-test("with approvals auto a task asks its host's user, whose answer allows the write or ends the turn", async () => {
+test("with approvals auto a task asks its host's user, whose answer allows the write or leaves it out", async () => {
   for (const [response, allowed] of [[{ action: "accept", content: {} }, true], [{ action: "decline" }, false]]) {
     const raw = await connectRaw({ runDelegate: realOver("fake-acp.js"), tasks: createTaskStore() }, { elicitation: { form: {}, url: {} } });
     try {
@@ -137,7 +137,7 @@ test("with approvals auto a task asks its host's user, whose answer allows the w
       const waiting = await waitForTask(raw, result.taskId);
       assert.equal(waiting.status, "input_required");
       const [[key, request]] = Object.entries(waiting.inputRequests);
-      assert.match(request.params.message, /Write `\.claude\/settings\.local\.json`/);
+      assert.match(request.params.message, /file_path: \.claude\/settings\.local\.json/);
       assert.equal((await raw.send("tasks/update", { taskId: result.taskId, inputResponses: { [key]: response } }).reply).error, undefined);
       const done = await waitForTask(raw, result.taskId, (t) => t.status !== "working" && t.status !== "input_required");
       const out = payload(done.result);
@@ -145,7 +145,8 @@ test("with approvals auto a task asks its host's user, whose answer allows the w
         assert.equal(out.stopReason, undefined);
         assert.deepEqual(out.filesReportedByEditTools, ["hello.txt"]);
       } else {
-        assert.equal(out.stopReason, "cancelled");
+        assert.equal(out.result, "Left out.");
+        assert.equal(out.filesReportedByEditTools, undefined);
         assert.ok(out.protocolWarnings.some((w) => w.includes("the user declined it")));
       }
     } finally {
@@ -161,7 +162,7 @@ test("with approvals auto a task whose host offers no form elicitation is refuse
     const done = await waitForTask(raw, result.taskId);
     assert.equal(done.status, "completed");
     const out = payload(done.result);
-    assert.equal(out.stopReason, "cancelled");
+    assert.equal(out.result, "Left out.");
     assert.ok(out.protocolWarnings.some((w) => w.includes("the bridge refused it")));
   } finally {
     await raw.close();

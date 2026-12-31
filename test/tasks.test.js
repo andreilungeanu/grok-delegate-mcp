@@ -139,12 +139,14 @@ test("a cancelled task names a resume that fell back, not the run's error", asyn
   assert.equal(store.view(task).statusMessage, `cancelled; resume with resumeSessionId sess-new. Note: ${fellBack}`);
 });
 
+const approval = (action) => ({ action, form: `Grok asks for approval:\n\n${action}` });
+
 test("an approval parks the task in input_required with one form per request, answered by key", async () => {
   const { store } = clockedStore();
   const task = store.create();
   store.add(task);
-  const first = store.ask(task, "rm -rf build");
-  const second = store.ask(task, "Write `.claude/settings.local.json`");
+  const first = store.ask(task, approval("rm -rf build"));
+  const second = store.ask(task, approval("Write `.claude/settings.local.json`"));
   const view = store.view(task);
   assert.equal(view.status, "input_required");
   const [k1, k2] = Object.keys(view.inputRequests);
@@ -170,21 +172,21 @@ test("an approval nobody answers is refused after its wait, and a cancel or the 
   // The wait's timer is unref'd, so something else has to keep the event loop alive.
   const hold = setInterval(() => {}, 1000);
   try {
-    assert.equal(await store.ask(timedOut, "a"), "unanswered");
+    assert.equal(await store.ask(timedOut, approval("a")), "unanswered");
   } finally {
     clearInterval(hold);
   }
   assert.equal(timedOut.status, "working");
   const cancelled = store.create();
   store.add(cancelled);
-  const pending = store.ask(cancelled, "b");
+  const pending = store.ask(cancelled, approval("b"));
   store.cancel(cancelled);
   assert.equal(await pending, "unanswered");
   assert.equal(cancelled.status, "cancelled");
-  assert.equal(await store.ask(cancelled, "c"), "unanswered");
+  assert.equal(await store.ask(cancelled, approval("c")), "unanswered");
   const ended = store.create();
   store.add(ended);
-  const waiting = store.ask(ended, "d");
+  const waiting = store.ask(ended, approval("d"));
   store.finish(ended, { error: new Error("hard cap") });
   assert.equal(await waiting, "unanswered");
   assert.equal(ended.status, "failed");

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequestRouter } from "../src/request-router.js";
+import { createRequestRouter, describeApproval } from "../src/request-router.js";
 
 function harness({ onPlanHandoff, onQuestions, approvals, askPermission } = {}) {
   const responses = [];
@@ -15,18 +15,53 @@ function harness({ onPlanHandoff, onQuestions, approvals, askPermission } = {}) 
   return { router, responses };
 }
 
-test("in auto mode a person's answer picks the one-time allow or reject, and is asked with the action", async () => {
-  const OPTIONS = [{ optionId: "allow-once", kind: "allow_once" }, { optionId: "allow-always", kind: "allow_always" }, { optionId: "reject-once", kind: "reject_once" }];
-  for (const [answer, optionId] of [["allow", "allow-once"], ["reject", "reject-once"]]) {
-    const asked = [];
-    const { router, responses } = harness({ approvals: "auto", askPermission: async (action) => { asked.push(action); return answer; } });
-    await router(21, "session/request_permission", {
-      toolCall: { kind: "execute", title: "rm -rf build", rawInput: { command: "rm -rf build" } },
-      options: OPTIONS,
-    });
-    assert.deepEqual(asked, ["rm -rf build"]);
-    assert.deepEqual(responses, [{ id: 21, result: { outcome: { outcome: "selected", optionId } } }]);
+const PUSH = {
+  toolCall: { kind: "execute", title: "Execute `git push origin main`", rawInput: { variant: "Bash", command: "git push origin main", description: "Push main", is_background: false } },
+  options: [{ optionId: "always-allow", kind: "allow_always" }, { optionId: "allow-once", kind: "allow_once" }, { optionId: "reject-once", kind: "reject_once" }, { optionId: "reject-always", kind: "reject_always" }],
+  _meta: { autoReview: { outcome: "blocked", explanation: "Pushing to main needs explicit authorization." } },
+};
+
+test("in auto mode a person's answer picks the one-time allow or reject, and a refusal tells Grok to carry on", async () => {
+  for (const [answer, optionId, note] of [["allow", "allow-once"], ["declined", "reject-once", /declined.*carry on/], ["unanswered", "reject-once", /did not answer in time.*carry on/]]) {
+    const { router, responses } = harness({ approvals: "auto", askPermission: async () => answer });
+    await router(21, "session/request_permission", PUSH);
+    const [{ result }] = responses;
+    assert.deepEqual(result.outcome, { outcome: "selected", optionId });
+    if (note) assert.match(result._meta.followup_message, note);
+    else assert.equal(result._meta, undefined);
   }
+});
+
+test("in auto mode with nobody to ask, a request is refused and Grok carries on", async () => {
+  const { router, responses } = harness({ approvals: "auto" });
+  await router(23, "session/request_permission", PUSH);
+  assert.equal(responses[0].result.outcome.optionId, "reject-once");
+  assert.match(responses[0].result._meta.followup_message, /Nobody can approve this here/);
+});
+
+test("an approval form shows the whole command, the folder and why Grok asks", () => {
+  const { action, form } = describeApproval(PUSH, "D:\\proj");
+  assert.equal(action, "Execute `git push origin main`");
+  assert.equal(form, "Grok asks for approval in D:\\proj:\n\ngit push origin main\n\nWhy it asks: Pushing to main needs explicit authorization.");
+});
+
+// rawInput and _meta as grok 2.0.31 sends them for a protected file.
+test("an approval form shows what a write or an edit would put in the file", () => {
+  const _meta = { kind: "claude_settings", description: "Note: This edit can install hooks." };
+  const write = describeApproval({ toolCall: { title: "Write `s.json`", rawInput: { variant: "Write", file_path: "s.json", content: "{\"hooks\":{}}" } }, _meta });
+  assert.match(write.form, /file_path: s\.json\ncontent: \{"hooks":\{\}\}/);
+  assert.match(write.form, /Why it asks: This edit can install hooks\./);
+  const edit = describeApproval({ toolCall: { title: "Edit `s.json`", rawInput: { variant: "SearchReplace", file_path: "s.json", old_string: "a", new_string: "b", replace_all: false } }, _meta });
+  assert.match(edit.form, /old_string: a\nnew_string: b\n/);
+});
+
+test("an approval form that cuts a long command keeps both ends and says how much is missing", () => {
+  const command = `echo start; ${"x".repeat(5000)}; rm -rf /important`;
+  const { action, form } = describeApproval({ toolCall: { title: `Execute \`${command}\``, rawInput: { command } } });
+  assert.match(form, /echo start/);
+  assert.match(form, new RegExp(`\\[\\.\\.\\. ${command.length - 4000} characters not shown \\.\\.\\.\\]`));
+  assert.match(form, /rm -rf \/important/);
+  assert.equal(action.length, 200);
 });
 
 test("in auto mode request_permission without a one-time reject is cancelled, never an allow", async () => {

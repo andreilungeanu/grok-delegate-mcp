@@ -1,7 +1,46 @@
 /** @typedef {"always" | "auto"} Approvals */
-/** @typedef {{ action: string, why: "declined" | "unanswered" | "no-form" }} Refusal */
-// Asks a person to approve the action auto mode names, until the signal says the turn is over.
-/** @typedef {(action: string, turnOver: AbortSignal) => Promise<"allow" | "declined" | "unanswered">} AskPermission */
+// action is one line for a status or a warning; form is what a person decides on.
+/** @typedef {{ action: string, form: string }} Approval */
+/** @typedef {"allow" | "declined" | "unanswered" | "no-form"} Answer */
+// Asks a person, until the signal says the turn is over.
+/** @typedef {(approval: Approval, turnOver: AbortSignal) => Promise<Answer>} AskPermission */
+
+const MAX_FORM_TEXT = 4000;
+
+// Both ends stay: the part that matters can be the last command of a long script.
+function clip(text) {
+  if (text.length <= MAX_FORM_TEXT) return text;
+  const head = MAX_FORM_TEXT * 3 / 4, tail = MAX_FORM_TEXT / 4;
+  return `${text.slice(0, head)}\n[... ${text.length - head - tail} characters not shown ...]\n${text.slice(-tail)}`;
+}
+
+// Grok Build's title is "Write `<path>`" or "Execute `<command>`"; rawInput holds the command or the
+// new content, and _meta why it asks (measured). All of it is the agent's text: shown, never acted on.
+/** @param {any} params @param {string} [workspace] @returns {Approval} */
+export function describeApproval(params, workspace) {
+  const { title, rawInput } = params?.toolCall ?? {};
+  const input = Object.entries(rawInput && typeof rawInput === "object" ? rawInput : {})
+    .filter(([key, value]) => key !== "variant" && key !== "description" && value !== false && value != null)
+    .map(([key, value]) => { const text = typeof value === "string" ? value : JSON.stringify(value); return key === "command" ? text : `${key}: ${text}`; })
+    .join("\n");
+  const reason = params?._meta?.autoReview?.explanation ?? params?._meta?.description;
+  return {
+    action: String(title || "a tool call").replace(/\s+/g, " ").trim().slice(0, 200),
+    form: [
+      `Grok asks for approval${workspace ? ` in ${workspace}` : ""}:`,
+      clip(input || String(title || "a tool call")),
+      ...(typeof reason === "string" && reason ? [`Why it asks: ${reason.replace(/^Note: /, "")}`] : []),
+    ].join("\n\n"),
+  };
+}
+
+// Sent with a refusal, it keeps the turn going: a refused write otherwise ends it (measured, 2.0.31).
+const REFUSAL_NOTE = {
+  declined: "The user declined this.",
+  unanswered: "The user did not answer in time.",
+  "no-form": "Nobody can approve this here.",
+};
+const CARRY_ON = "Leave it undone, do not get the same effect another way, and carry on with the rest. Say at the end what was left out.";
 
 /**
  * @param {{
@@ -11,26 +50,26 @@
  *   onQuestions?: (questions: any, toolCallId?: any) => void,
  *   approvals?: Approvals,
  *   askPermission?: AskPermission,
- *   onRefused?: (refusal: Refusal) => void,
+ *   onAnswer?: (approval: Approval, answer: Answer) => void,
  *   turnOver?: AbortSignal,
+ *   workspace?: string,
  * }} deps
  */
-export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission, onRefused, turnOver }) {
+export function createRequestRouter({ respond, respondError, onPlanHandoff, onQuestions, approvals = "always", askPermission, onAnswer, turnOver, workspace }) {
   return async function handle(id, method, params) {
     try {
       if (method === "session/request_permission") {
         const opts = params?.options || [];
-        let pick;
+        let pick, note;
         if (approvals === "auto") {
-          // Once, either way: no standing rule. With no person to ask it is refused, and reject_once
-          // ends the turn (measured). The title names the action: "Write `<path>`", or a command
-          // verbatim. The agent's text, so it is shown, never acted on.
-          const action = String(params?.toolCall?.title || "a tool call").slice(0, 1000);
-          const answer = askPermission ? await askPermission(action, turnOver) : "no-form";
+          const approval = describeApproval(params, workspace);
+          const answer = askPermission ? await askPermission(approval, turnOver) : "no-form";
           // ACP has every request still open at a cancel answered `cancelled`, which is what no pick sends.
           if (!turnOver?.aborted) {
-            if (answer !== "allow") onRefused?.({ action, why: answer });
+            // Once, either way: no standing rule.
             pick = opts.find((o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"));
+            if (answer !== "allow") note = { followup_message: `${REFUSAL_NOTE[answer]} ${CARRY_ON}` };
+            onAnswer?.(approval, answer);
           }
         } else {
           // Allow kinds only: opts[0] can be a reject option, and selecting it silently denies.
@@ -38,7 +77,7 @@ export function createRequestRouter({ respond, respondError, onPlanHandoff, onQu
         }
         // With no such option there is nothing to select; cancelled is the valid ACP answer.
         if (!pick?.optionId) return respond(id, { outcome: { outcome: "cancelled" } });
-        return respond(id, { outcome: { outcome: "selected", optionId: pick.optionId } });
+        return respond(id, { outcome: { outcome: "selected", optionId: pick.optionId }, ...(note ? { _meta: note } : {}) });
       }
       if (method === "_x.ai/exit_plan_mode") {
         onPlanHandoff?.(params?.planContent);

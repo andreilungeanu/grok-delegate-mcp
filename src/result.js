@@ -31,7 +31,6 @@ export function sanitizeTodos(state) {
   };
 }
 
-/** @type {Record<import("./request-router.js").Refusal["why"], string>} */
 const REFUSED = {
   declined: "the user declined it",
   unanswered: "nobody answered the form in time",
@@ -77,8 +76,8 @@ export function buildResult(res, state, {
       stopReason = res.stopReason;
     }
   }
-  for (const { action, why } of state.refusals) {
-    protocolWarnings.push(`Grok Build's auto mode asked to approve ${action}, and ${REFUSED[why]}. A refusal ends the turn, so the work may be unfinished.`);
+  for (const [action, answer] of state.refusals.values()) {
+    protocolWarnings.push(`Not approved: ${action}, because ${REFUSED[answer]}. If the user agrees, do it yourself or resume with approvals "always".`);
   }
   /** @type {any} */
   const out = {

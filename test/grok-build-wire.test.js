@@ -169,8 +169,8 @@ test("with approvals auto a session opens and resumes in auto mode, without alwa
   assert.deepEqual(sent(resumed.received, "session/load")[0].params._meta, { autoMode: true, yoloMode: false });
 });
 
-// Frames as grok 2.0.13 sent them in auto mode for a write it would not make on its own: the
-// diff, the permission request, the failed write, and a cancelled reply marked PermissionRejected.
+// Frames as grok 2.0.31 sent them in auto mode for a protected file: the diff, the permission
+// request, the failed write, and, as the refusal came with a followup_message, the rest of the turn.
 test("with approvals auto a permission request is rejected, named in protocolWarnings, and its write left out", async () => {
   const target = path.join(workspace, ".claude", "settings.local.json");
   const title = `Write \`${target}\``;
@@ -188,11 +188,12 @@ test("with approvals auto a permission request is rejected, named in protocolWar
       _meta: { kind: "claude_settings" },
     }, () => {
       agent.update(SID, { sessionUpdate: "tool_call_update", toolCallId: "t-w", status: "failed", content: [{ type: "content", content: { type: "text", text: "User rejected the execution for tool `write`" } }] });
-      done("cancelled");
+      agent.update(SID, message("Left settings.local.json out."));
+      done();
     });
-  }, { promptMeta: { cancellationCategory: "PermissionRejected" } });
-  assert.deepEqual(received.find((f) => f.id === 3 && !f.method).result, { outcome: { outcome: "selected", optionId: "reject-once" } });
-  assert.equal(out.stopReason, "cancelled");
+  });
+  assert.deepEqual(received.find((f) => f.id === 3 && !f.method).result.outcome, { outcome: "selected", optionId: "reject-once" });
+  assert.equal(out.stopReason, undefined);
   assert.equal(out.filesReportedByEditTools, undefined);
   assert.ok(out.protocolWarnings.some((w) => w.includes(title)));
   z.object(delegateOutputShape).strict().parse(out);
@@ -219,10 +220,19 @@ test("the refusal warning names the action refused, not the last tool call", asy
     agent.update(SID, { sessionUpdate: "tool_call", toolCallId: "t-2", title: "npm test", kind: "execute", status: "pending" });
     ask(agent, 3, "session/request_permission", { sessionId: SID, toolCall: { toolCallId: "t-1", title: "rm -rf build" }, options: PERMISSION_OPTIONS }, () => done("cancelled"));
   });
-  const [warning] = out.protocolWarnings.filter((w) => w.includes("asked to approve"));
+  const [warning] = out.protocolWarnings.filter((w) => w.startsWith("Not approved"));
   assert.match(warning, /rm -rf build/);
   assert.match(warning, /nobody answered/);
   assert.doesNotMatch(warning, /npm test/);
+});
+
+test("what is approved the second time Grok asks is not reported as refused", async () => {
+  const answers = ["declined", "allow"];
+  const request = { sessionId: SID, toolCall: { toolCallId: "t-1", title: "npm publish", rawInput: { command: "npm publish" } }, options: PERMISSION_OPTIONS };
+  const { out } = await delegate({ approvals: "auto", askPermission: async () => answers.shift() }, (agent, done) =>
+    ask(agent, 3, "session/request_permission", request, () => ask(agent, 4, "session/request_permission", request, () => { agent.update(SID, message("Published.")); done(); })));
+  assert.equal(answers.length, 0);
+  assert.equal(out.protocolWarnings, undefined);
 });
 
 test("effort is checked against the options the selected model reports, then set", async () => {

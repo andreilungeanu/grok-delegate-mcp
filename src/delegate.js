@@ -89,7 +89,7 @@ export async function runDelegate({
     cwd: workspace,
     approvals,
     askPermission,
-    onRefused: (refusal) => state.refusals.push(refusal),
+    onAnswer: state.recordAnswer,
     onPlanHandoff: state.recordPlanHandoff,
     onQuestions: state.recordQuestions,
     // A subagent's write tool runs even in plan mode (measured); without subagents there is none.

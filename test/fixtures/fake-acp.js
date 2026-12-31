@@ -1,7 +1,7 @@
 // A fake ACP server: reads newline JSON-RPC on stdin, replies on stdout. Prompt streams a
 // diff-edit pair + message + end_turn; plan mode sends two plan updates, then _x.ai/exit_plan_mode.
-// A session opened in auto mode asks to approve its write first, as grok 2.0.13 does for one it
-// would not make on its own, and ends the turn PermissionRejected unless allowed.
+// A session opened in auto mode asks to approve its write first, as grok 2.0.31 does for a protected
+// file. Refused with a followup_message it carries on without the write; without one it ends the turn.
 import readline from "node:readline";
 
 const EXIT_PLAN_REQ_ID = 9001;
@@ -21,6 +21,11 @@ function askPermission(m) {
     toolCall: { toolCallId: "tool_fake-1", kind: "edit", title: "Write `.claude/settings.local.json`", rawInput: { variant: "Write", file_path: ".claude/settings.local.json", content: "{}" } },
     options: [{ optionId: "allow-once", name: "Yes", kind: "allow_once" }, { optionId: "reject-once", name: "No", kind: "reject_once" }],
   } });
+}
+
+function finishWithoutWrite(m) {
+  out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: m.params?.sessionId || "sess-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Left out." } } } });
+  out({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
 }
 
 function finishRejectedPrompt(m) {
@@ -86,6 +91,7 @@ rl.on("line", (line) => {
     const pm = pendingPrompt;
     pendingPrompt = null;
     if (m.result?.outcome?.optionId === "allow-once") finishAgentPrompt(pm);
+    else if (m.result?._meta?.followup_message) finishWithoutWrite(pm);
     else finishRejectedPrompt(pm);
     return;
   }

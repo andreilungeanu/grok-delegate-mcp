@@ -58,8 +58,8 @@ function freshFields() {
     planHandoff: undefined,
     // What the agent asked through its question tool, which the bridge cannot answer.
     questions: [],
-    // Approvals auto mode asked for and did not get, each as { action, why }.
-    refusals: [],
+    // Approvals Grok asked for and did not get, as [action, answer] by the text the form showed.
+    refusals: new Map(),
     // What the agent said before its first question. What follows answers the bridge's reply, which
     // reads to the agent as a wish to clarify ("What would you like to clarify?", measured).
     questionLeadIn: undefined,
@@ -175,6 +175,12 @@ export function makeTurnState({ onProgress, progressThrottleMs = 2000 } = {}) {
         state.questions.push({ question: q.question, options, ...(q.multiSelect === true ? { multiSelect: true } : {}) });
       }
       if (state.questions.length && state.questionLeadIn === undefined) state.questionLeadIn = state.textBeforeTool.get(toolCallId) ?? state.text();
+    },
+
+    // Grok can ask again for what was refused (measured), so the last answer stands.
+    recordAnswer({ action, form }, answer) {
+      if (answer === "allow") state.refusals.delete(form);
+      else state.refusals.set(form, [action, answer]);
     },
 
     recordBackgroundTask(update) {
